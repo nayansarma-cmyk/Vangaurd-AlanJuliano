@@ -23,20 +23,20 @@ export function Treemap({ assets, active, onDomain, onAsset }: { assets: EAsset[
   const tiles = useMemo(() => {
     const groups = DOMAINS.map(d => ({ d, items: assets.filter(a => a.domain === d) })).filter(g => g.items.length)
       .sort((a, b) => b.items.reduce((s, x) => s + x.invest, 0) - a.items.reduce((s, x) => s + x.invest, 0))
-    return slice(groups.map(g => ({ w: g.items.reduce((s, x) => s + x.invest, 0), d: g })), { x: 0, y: 0, w: 100, h: 100 })
-      .map(t => ({ ...t, kids: slice([...t.d.items].sort((a, b) => b.invest - a.invest).map(i => ({ w: i.invest, d: i })), { x: 0, y: 0, w: 100, h: 100 }) }))
+    return slice(groups.map(g => ({ w: g.items.reduce((s, x) => s + Math.max(1, x.invest), 0), d: g })), { x: 0, y: 0, w: 100, h: 100 })
+      .map(t => ({ ...t, kids: slice([...t.d.items].sort((a, b) => b.invest - a.invest).map(i => ({ w: Math.max(1, i.invest), d: i })), { x: 0, y: 0, w: 100, h: 100 }) }))
   }, [assets])
   return (
     <div className="relative h-full min-h-[280px] w-full">
       {tiles.map(t => (
         <div key={t.d.d} className="absolute p-[2px]" style={{ left: `${t.r.x}%`, top: `${t.r.y}%`, width: `${t.r.w}%`, height: `${t.r.h}%` }}>
-          <div className={`relative h-full w-full overflow-hidden rounded-lg border ${active === t.d.d ? 'border-white/80' : 'border-white/10'}`} style={{ background: DOMAIN_COLOR[t.d.d] + '14' }}>
+          <div className={`relative h-full w-full overflow-hidden rounded-lg border ${active === t.d.d ? 'border-[#202124]' : 'border-white/10'}`} style={{ background: DOMAIN_COLOR[t.d.d] + '14' }}>
             <button onClick={() => onDomain(t.d.d)} className="absolute left-1.5 top-1 z-10 text-[10px] font-semibold uppercase tracking-wider hover:underline" style={{ color: DOMAIN_COLOR[t.d.d] }}>{t.d.d}</button>
             <div className="absolute inset-x-0 bottom-0 top-5">
               {t.kids.map(k => (
                 <button key={k.d.id} onClick={() => onAsset(k.d.id)} title={`${k.d.name} · ${k.d.rec}`}
                   className="absolute overflow-hidden p-[1px] text-left" style={{ left: `${k.r.x}%`, top: `${k.r.y}%`, width: `${k.r.w}%`, height: `${k.r.h}%` }}>
-                  <div className="h-full w-full rounded-[5px] p-1 text-[10px] leading-tight text-slate-950 transition hover:brightness-125" style={{ background: REC_COLOR[k.d.rec] + 'cc' }}>
+                  <div className="h-full w-full rounded-[5px] p-1 text-[10px] leading-tight text-[#202124] transition hover:brightness-95" style={{ background: REC_COLOR[k.d.rec] + '2e', borderLeft: `3px solid ${REC_COLOR[k.d.rec]}` }}>
                     <div className="truncate font-medium">{k.d.name}</div>
                   </div>
                 </button>
@@ -51,11 +51,11 @@ export function Treemap({ assets, active, onDomain, onAsset }: { assets: EAsset[
 
 // ---------- Gauge ----------
 export function Gauge({ value, label }: { value: number; label: string }) {
-  const color = value >= 80 ? '#34d399' : value >= 60 ? '#fbbf24' : '#f87171'
+  const color = value >= 80 ? '#188038' : value >= 60 ? '#e37400' : '#d93025'
   const R = 70, C = Math.PI * R
   return (
     <svg viewBox="0 0 180 110" className="w-full max-w-[260px]">
-      <path d="M20 90 A70 70 0 0 1 160 90" fill="none" stroke="#27325c" strokeWidth="14" strokeLinecap="round" />
+      <path d="M20 90 A70 70 0 0 1 160 90" fill="none" stroke="#dadce0" strokeWidth="14" strokeLinecap="round" />
       <path d="M20 90 A70 70 0 0 1 160 90" fill="none" stroke={color} strokeWidth="14" strokeLinecap="round" strokeDasharray={`${(value / 100) * C} ${C}`} style={{ transition: 'stroke-dasharray .6s' }} />
       <text x="90" y="80" textAnchor="middle" className="fill-white" fontSize="34" fontWeight="700">{value}</text>
       <text x="90" y="100" textAnchor="middle" className="fill-slate-400" fontSize="9" letterSpacing="1.5">{label.toUpperCase()}</text>
@@ -70,7 +70,7 @@ export function Funnel({ stages }: { stages: { label: string; value: number; sub
     <div className="space-y-2">
       {stages.map((s, i) => (
         <div key={s.label} className="flex flex-col items-center">
-          <div className="flex h-9 items-center justify-center rounded-md text-sm font-semibold text-white transition-all"
+          <div className="flex h-9 items-center justify-center rounded-md text-sm font-semibold text-[#fff] transition-all"
             style={{ width: `${Math.max(18, (s.value / max) * 100)}%`, background: `linear-gradient(90deg, rgba(99,102,241,${0.9 - i * 0.18}), rgba(56,189,248,${0.9 - i * 0.18}))` }}>{s.value}</div>
           <div className="mt-0.5 text-[11px] text-slate-400">{s.label} · <span className="text-slate-500">{s.sub}</span></div>
         </div>
@@ -97,12 +97,12 @@ export function Bubble({ assets, onAsset, hover, setHover }: { assets: EAsset[];
   return (
     <div className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
-        <rect x={mx} y={T} width={W - Rr - mx} height={my - T} fill="#a78bfa" opacity=".06" />
-        <rect x={L} y={T} width={mx - L} height={my - T} fill="#a78bfa" opacity=".03" />
-        <rect x={mx} y={my} width={W - Rr - mx} height={H - B - my} fill="#60a5fa" opacity=".06" />
-        <rect x={L} y={my} width={mx - L} height={H - B - my} fill="#f87171" opacity=".07" />
-        <line x1={mx} x2={mx} y1={T} y2={H - B} stroke="#475569" strokeDasharray="4 4" />
-        <line x1={L} x2={W - Rr} y1={my} y2={my} stroke="#475569" strokeDasharray="4 4" />
+        <rect x={mx} y={T} width={W - Rr - mx} height={my - T} fill="#9334e6" opacity=".06" />
+        <rect x={L} y={T} width={mx - L} height={my - T} fill="#9334e6" opacity=".03" />
+        <rect x={mx} y={my} width={W - Rr - mx} height={H - B - my} fill="#1a73e8" opacity=".06" />
+        <rect x={L} y={my} width={mx - L} height={H - B - my} fill="#d93025" opacity=".07" />
+        <line x1={mx} x2={mx} y1={T} y2={H - B} stroke="#9aa0a6" strokeDasharray="4 4" />
+        <line x1={L} x2={W - Rr} y1={my} y2={my} stroke="#9aa0a6" strokeDasharray="4 4" />
         <text x={W - Rr - 6} y={T + 14} textAnchor="end" className="fill-violet-300" fontSize="11" fontWeight="600">INVEST / MODERNIZE</text>
         <text x={L + 6} y={T + 14} className="fill-violet-300/70" fontSize="11" fontWeight="600">MODERNIZE</text>
         <text x={W - Rr - 6} y={H - B - 8} textAnchor="end" className="fill-sky-300" fontSize="11" fontWeight="600">SUSTAIN</text>
@@ -141,9 +141,9 @@ export function Radar({ a, size = 240 }: { a: EAsset; size?: number }) {
   const poly = axes.map((ax, i) => pt(i, ax[1]).join(',')).join(' ')
   return (
     <svg viewBox={`0 0 ${size} ${size}`} className="mx-auto w-full" style={{ maxWidth: size }}>
-      {[2, 4, 6, 8, 10].map(r => <polygon key={r} points={axes.map((_, i) => pt(i, r).join(',')).join(' ')} fill="none" stroke="#27325c" />)}
+      {[2, 4, 6, 8, 10].map(r => <polygon key={r} points={axes.map((_, i) => pt(i, r).join(',')).join(' ')} fill="none" stroke="#dadce0" />)}
       {axes.map((ax, i) => { const [px, py] = pt(i, 10), [lx, ly] = pt(i, 12.4); return (
-        <g key={ax[0]}><line x1={c} y1={c} x2={px} y2={py} stroke="#27325c" />
+        <g key={ax[0]}><line x1={c} y1={c} x2={px} y2={py} stroke="#dadce0" />
           <text x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" className="fill-slate-400" fontSize="9.5">{ax[0]}</text></g>) })}
       <polygon points={poly} fill={SRC_COLOR[a.sourcing]} fillOpacity=".3" stroke={SRC_COLOR[a.sourcing]} strokeWidth="2" />
       {axes.map((ax, i) => { const [px, py] = pt(i, ax[1]); return <circle key={i} cx={px} cy={py} r="3" fill={SRC_COLOR[a.sourcing]} /> })}
@@ -157,12 +157,12 @@ export function SourcingScatter({ assets, onAsset, selected }: { assets: EAsset[
   const x = (v: number) => L + ((v - 0.5) / 10) * (W - L - Rr), y = (v: number) => H - B - ((v - 0.5) / 10) * (H - B - T)
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
-      <rect x={L} y={T} width={x(5.5) - L} height={y(5.5) - T} fill="#c084fc" opacity=".08" />
-      <rect x={x(5.5)} y={y(5.5)} width={W - Rr - x(5.5)} height={H - B - y(5.5)} fill="#38bdf8" opacity=".08" />
+      <rect x={L} y={T} width={x(5.5) - L} height={y(5.5) - T} fill="#9334e6" opacity=".08" />
+      <rect x={x(5.5)} y={y(5.5)} width={W - Rr - x(5.5)} height={H - B - y(5.5)} fill="#1a73e8" opacity=".08" />
       <text x={L + 6} y={T + 14} className="fill-purple-300" fontSize="10" fontWeight="600">BUILD ZONE</text>
       <text x={W - Rr - 6} y={H - B - 8} textAnchor="end" className="fill-sky-300" fontSize="10" fontWeight="600">BUY ZONE</text>
-      <line x1={x(5.5)} x2={x(5.5)} y1={T} y2={H - B} stroke="#475569" strokeDasharray="4 4" />
-      <line x1={L} x2={W - Rr} y1={y(5.5)} y2={y(5.5)} stroke="#475569" strokeDasharray="4 4" />
+      <line x1={x(5.5)} x2={x(5.5)} y1={T} y2={H - B} stroke="#9aa0a6" strokeDasharray="4 4" />
+      <line x1={L} x2={W - Rr} y1={y(5.5)} y2={y(5.5)} stroke="#9aa0a6" strokeDasharray="4 4" />
       <text x={(W + L) / 2} y={H - 6} textAnchor="middle" className="fill-slate-400" fontSize="10">Market maturity →</text>
       <text transform={`translate(11 ${(H - B) / 2}) rotate(-90)`} textAnchor="middle" className="fill-slate-400" fontSize="10">Strategic differentiation →</text>
       {assets.map(a => (
@@ -212,15 +212,15 @@ export function Network({ assets, edgeTypes, hover, setHover, onAsset }: { asset
           return <text key={d} x={CX + Math.cos(ang) * 205} y={CY + Math.sin(ang) * 175 + (Math.sin(ang) > 0 ? 82 : -66)} textAnchor="middle" fontSize="11" fontWeight="700" fill={DOMAIN_COLOR[d]} opacity=".8">{d.toUpperCase()}</text> })}
         {edges.map(([f, t, ty], i) => {
           const p = pos.get(f)!, q = pos.get(t)!, on = hover && (f === hover || t === hover)
-          return <line key={i} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} stroke={on ? '#e2e8f0' : '#64748b'} strokeOpacity={hover ? (on ? 0.95 : 0.06) : 0.35}
+          return <line key={i} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} stroke={on ? '#202124' : '#80868b'} strokeOpacity={hover ? (on ? 0.95 : 0.06) : 0.35}
             strokeDasharray={ty === 'integration' ? '4 3' : undefined} strokeWidth={on ? 1.8 : 1} markerEnd="url(#arr)" />
         })}
         {assets.map(a => {
           const p = pos.get(a.id)!, r = 6 + Math.min(10, a.dependents.length * 0.9), dim = hover && !near.has(a.id)
           return (
             <g key={a.id} opacity={dim ? 0.2 : 1} className="cursor-pointer" onMouseEnter={() => setHover(a.id)} onMouseLeave={() => setHover(undefined)} onClick={() => onAsset(a.id)}>
-              <circle cx={p[0]} cy={p[1]} r={r} fill={DOMAIN_COLOR[a.domain]} fillOpacity=".8" stroke={a.dependents.length >= 5 ? '#f87171' : '#0b1020'} strokeWidth={a.dependents.length >= 5 ? 2.5 : 1.5} />
-              {(hover === a.id || near.has(a.id) || a.dependents.length >= 5) && <text x={p[0]} y={p[1] - r - 4} textAnchor="middle" fontSize="9" className="fill-slate-100" style={{ paintOrder: 'stroke', stroke: '#070a12', strokeWidth: 3 }}>{a.name}</text>}
+              <circle cx={p[0]} cy={p[1]} r={r} fill={DOMAIN_COLOR[a.domain]} fillOpacity=".8" stroke={a.dependents.length >= 5 ? '#d93025' : '#ffffff'} strokeWidth={a.dependents.length >= 5 ? 2.5 : 1.5} />
+              {(hover === a.id || near.has(a.id) || a.dependents.length >= 5) && <text x={p[0]} y={p[1] - r - 4} textAnchor="middle" fontSize="9" className="fill-slate-100" style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 3 }}>{a.name}</text>}
             </g>)
         })}
       </svg>
@@ -228,7 +228,7 @@ export function Network({ assets, edgeTypes, hover, setHover, onAsset }: { asset
   )
 }
 
-export const Bar = ({ value, max = 100, color = '#38bdf8' }: { value: number; max?: number; color?: string }) => (
+export const Bar = ({ value, max = 100, color = '#1a73e8' }: { value: number; max?: number; color?: string }) => (
   <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full" style={{ width: `${Math.min(100, (value / max) * 100)}%`, background: color }} /></div>
 )
 export { byId }

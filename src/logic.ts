@@ -1,4 +1,4 @@
-import { Asset, RAW, EDGES, DOMAIN_OWNER, Risk, Validation } from './data'
+import { Asset, DEMO_ASSETS, DEMO_EDGES, EDGES, EdgeType, DOMAIN_OWNER, Risk, Validation } from './data'
 
 export type Rec = 'Sustain' | 'Invest' | 'Modernize' | 'Consolidate' | 'Retire' | 'Validate'
 export type Sourcing = 'Build' | 'Buy' | 'Hybrid'
@@ -6,10 +6,10 @@ export type Priority = 'Critical' | 'High' | 'Medium'
 
 export const RECS: Rec[] = ['Invest', 'Modernize', 'Consolidate', 'Retire', 'Validate', 'Sustain']
 export const REC_COLOR: Record<Rec, string> = {
-  Sustain: '#60a5fa', Invest: '#34d399', Modernize: '#a78bfa', Consolidate: '#fbbf24', Retire: '#f87171', Validate: '#94a3b8'
+  Sustain: '#1a73e8', Invest: '#188038', Modernize: '#9334e6', Consolidate: '#e37400', Retire: '#d93025', Validate: '#5f6368'
 }
-export const SRC_COLOR: Record<Sourcing, string> = { Build: '#c084fc', Buy: '#38bdf8', Hybrid: '#34d399' }
-export const RISK_COLOR: Record<Risk, string> = { Low: '#34d399', Medium: '#fbbf24', High: '#fb923c', Critical: '#f87171' }
+export const SRC_COLOR: Record<Sourcing, string> = { Build: '#9334e6', Buy: '#1a73e8', Hybrid: '#188038' }
+export const RISK_COLOR: Record<Risk, string> = { Low: '#188038', Medium: '#e37400', High: '#d56e0c', Critical: '#d93025' }
 
 export interface EAsset extends Asset {
   rec: Rec; recWhy: string
@@ -19,9 +19,6 @@ export interface EAsset extends Asset {
 
 const RISK_SCORE: Record<Risk, number> = { Low: 1, Medium: 0.7, High: 0.4, Critical: 0.1 }
 const VAL_SCORE: Record<Validation, number> = { Validated: 1, 'Partially Validated': 0.6, Unvalidated: 0.2 }
-
-const familyCount = new Map<string, number>()
-RAW.forEach(x => familyCount.set(x.family, (familyCount.get(x.family) ?? 0) + 1))
 
 /** Recommendation rules (evaluated in order). Returns recommendation plus the rule that fired. */
 function recommend(x: Asset, dup: boolean): [Rec, string] {
@@ -57,20 +54,34 @@ function sourcing(x: Asset): [Sourcing, number, string] {
   return [dec, sc, why]
 }
 
-const dependents = new Map<number, number[]>(), dependencies = new Map<number, number[]>()
-EDGES.forEach(([f, t]) => {
-  dependencies.set(f, [...(dependencies.get(f) ?? []), t])
-  dependents.set(t, [...(dependents.get(t) ?? []), f])
-})
+export const ASSETS: EAsset[] = []
 
-export const ASSETS: EAsset[] = RAW.map(x => {
-  const dup = (familyCount.get(x.family) ?? 1) > 1
-  const [rec, recWhy] = recommend(x, dup)
-  const [src, srcScore, srcWhy] = sourcing(x)
-  const health = Math.round(100 * (0.3 * (x.value / 10) + 0.25 * ((10 - x.complexity) / 10) + 0.25 * RISK_SCORE[x.risk] + 0.2 * VAL_SCORE[x.validation]))
-  return { ...x, rec, recWhy, sourcing: src, srcScore, srcWhy, health,
-    dependents: dependents.get(x.id) ?? [], dependencies: dependencies.get(x.id) ?? [], familySize: familyCount.get(x.family) ?? 1 }
-})
+/** Replace the live portfolio (demo data or an imported CSV). Mutates ASSETS and EDGES in place so importers see the update. */
+export function loadPortfolio(raw: Asset[], edges: [number, number, EdgeType][]) {
+  const familyCount = new Map<string, number>()
+  raw.forEach(x => familyCount.set(x.family, (familyCount.get(x.family) ?? 0) + 1))
+  const ids = new Set(raw.map(x => x.id))
+  const clean = edges.filter(([f, t]) => f !== t && ids.has(f) && ids.has(t))
+  EDGES.length = 0
+  EDGES.push(...clean)
+  const dependents = new Map<number, number[]>(), dependencies = new Map<number, number[]>()
+  clean.forEach(([f, t]) => {
+    dependencies.set(f, [...(dependencies.get(f) ?? []), t])
+    dependents.set(t, [...(dependents.get(t) ?? []), f])
+  })
+  const enriched = raw.map(x => {
+    const dup = (familyCount.get(x.family) ?? 1) > 1
+    const [rec, recWhy] = recommend(x, dup)
+    const [src, srcScore, srcWhy] = sourcing(x)
+    const health = Math.round(100 * (0.3 * (x.value / 10) + 0.25 * ((10 - x.complexity) / 10) + 0.25 * RISK_SCORE[x.risk] + 0.2 * VAL_SCORE[x.validation]))
+    return { ...x, rec, recWhy, sourcing: src, srcScore, srcWhy, health,
+      dependents: dependents.get(x.id) ?? [], dependencies: dependencies.get(x.id) ?? [], familySize: familyCount.get(x.family) ?? 1 }
+  })
+  ASSETS.length = 0
+  ASSETS.push(...enriched)
+}
+export function loadDemo() { loadPortfolio(DEMO_ASSETS, DEMO_EDGES) }
+loadDemo()
 export const byId = (id: number) => ASSETS.find(x => x.id === id)!
 
 // ---------- Indices ----------

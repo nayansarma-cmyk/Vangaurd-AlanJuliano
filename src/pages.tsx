@@ -4,7 +4,7 @@ import { ASSETS, EAsset, INDEX_METHOD, Indices, Priority, REC_COLOR, RECS, RISK_
 import { Bar, Bubble, Funnel, Gauge, Network, Pill, Radar, RecLegend, SourcingScatter, Treemap } from './charts'
 
 export interface Filters { domain?: Domain; rec?: Rec; risk?: Risk; own?: Ownership; life?: Lifecycle; val?: Validation }
-export interface PageProps { assets: EAsset[]; filters: Filters; setFilter: (f: Partial<Filters>) => void; open: (id: number) => void; go: (p: string) => void }
+export interface PageProps { assets: EAsset[]; filters: Filters; setFilter: (f: Partial<Filters>) => void; open: (id: number) => void; go: (p: string) => void; demo?: boolean; onImport?: () => void }
 
 const Card = ({ title, sub, children, className = '', right }: { title: string; sub?: string; children: React.ReactNode; className?: string; right?: React.ReactNode }) => (
   <section className={`card p-4 ${className}`}>
@@ -14,11 +14,11 @@ const Card = ({ title, sub, children, className = '', right }: { title: string; 
     {children}
   </section>
 )
-const PriPill = ({ p }: { p: Priority }) => <Pill color={p === 'Critical' ? '#f87171' : p === 'High' ? '#fb923c' : '#fbbf24'}>{p}</Pill>
+const PriPill = ({ p }: { p: Priority }) => <Pill color={p === 'Critical' ? '#d93025' : p === 'High' ? '#d56e0c' : '#e37400'}>{p}</Pill>
 const Empty = () => <div className="py-10 text-center text-sm text-slate-500">No assets match the current filters.</div>
 
 // =========================== PAGE 1 ===========================
-export function Overview({ assets, filters, setFilter, open, go }: PageProps) {
+export function Overview({ assets, filters, setFilter, open, go, demo, onImport }: PageProps) {
   const ix = indices(assets), acts = actions(assets)
   const cnt = (r: Rec) => assets.filter(a => a.rec === r).length
   const kpis: { label: string; value: number; rec?: Rec; hint: string }[] = [
@@ -43,6 +43,13 @@ export function Overview({ assets, filters, setFilter, open, go }: PageProps) {
   })()
   return (
     <div className="space-y-4">
+      {demo && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#f9ab00] bg-[#fef7e0] p-4 text-sm text-[#b06000]">
+          <span className="text-lg">⚠</span>
+          <span className="min-w-[240px] flex-1"><b>You are viewing synthetic demo data.</b> Nothing here reflects your organisation until you import your own portfolio.</span>
+          <button onClick={onImport} className="rounded-full bg-[#1a73e8] px-5 py-1.5 font-medium text-[#fff] hover:bg-[#1765cc]">Import your CSV</button>
+        </div>
+      )}
       <div className="card border-indigo-400/30 bg-gradient-to-r from-indigo-500/15 to-sky-500/10 p-4 text-sm"><span className="label mr-2 text-indigo-300">Headline</span>{assets.length ? headline : 'No assets in scope.'}</div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         {kpis.map(k => (
@@ -195,7 +202,7 @@ export function Rationalization({ assets, setFilter, filters, open }: PageProps)
           <div className="space-y-3">
             {ov.map(g => (
               <div key={g.family} className="rounded-lg border border-white/10 p-3">
-                <div className="flex items-center justify-between"><div className="text-sm font-semibold text-white">{g.family}</div><Pill color="#fbbf24">{g.assets.length} overlapping</Pill></div>
+                <div className="flex items-center justify-between"><div className="text-sm font-semibold text-white">{g.family}</div><Pill color="#e37400">{g.assets.length} overlapping</Pill></div>
                 <div className="mt-1 text-[11px] text-slate-500">Spans {g.domains.join(' + ')} · combined investment ${g.invest} · average adoption {g.avgAdoption}%</div>
                 <div className="mt-2 flex flex-wrap gap-1.5">{g.assets.map(a => <button key={a.id} onClick={() => open(a.id)} className="rounded-md bg-white/5 px-2 py-1 text-xs hover:bg-white/10">{a.name} <span style={{ color: REC_COLOR[a.rec] }}>· {a.rec}</span></button>)}</div>
                 <div className="mt-2 text-[11px] text-slate-400">Suggested survivor: <span className="text-slate-200">{[...g.assets].sort((a, b) => b.value - a.value || a.complexity - b.complexity)[0].name}</span></div>
@@ -206,7 +213,7 @@ export function Rationalization({ assets, setFilter, filters, open }: PageProps)
         <Card title="Overlap Analysis" sub="Share of each family's usage that sits in non-leading assets (a proxy for migratable demand)">
           <div className="space-y-3">{ov.map(g => {
             const lead = [...g.assets].sort((a, b) => b.value - a.value)[0], tot = g.assets.reduce((s, a) => s + a.adoption, 0), rest = tot - lead.adoption
-            return <div key={g.family}><div className="mb-1 flex justify-between text-xs"><span>{g.family}</span><span className="text-slate-400">{Math.round((100 * rest) / tot)}% of demand to migrate</span></div><Bar value={rest} max={tot} color="#fbbf24" /></div>
+            return <div key={g.family}><div className="mb-1 flex justify-between text-xs"><span>{g.family}</span><span className="text-slate-400">{Math.round((100 * rest) / tot)}% of demand to migrate</span></div><Bar value={rest} max={tot} color="#e37400" /></div>
           })}{!ov.length && <Empty />}</div>
         </Card>
       </div>
@@ -221,7 +228,7 @@ export function Rationalization({ assets, setFilter, filters, open }: PageProps)
         {retire.length ? (
           <table className="w-full text-sm"><thead className="label"><tr><th className="py-1 text-left">Asset</th><th className="text-left">Adoption</th><th className="text-left">Risk</th><th className="text-left">Dependencies to unwind</th></tr></thead>
             <tbody>{retire.map(a => <tr key={a.id} onClick={() => open(a.id)} className="cursor-pointer border-t border-white/5 hover:bg-white/5">
-              <td className="py-2 font-medium">{a.name}</td><td className="w-32"><div className="text-xs">{a.adoption}%</div><Bar value={a.adoption} color="#f87171" /></td>
+              <td className="py-2 font-medium">{a.name}</td><td className="w-32"><div className="text-xs">{a.adoption}%</div><Bar value={a.adoption} color="#d93025" /></td>
               <td><Pill color={RISK_COLOR[a.risk]}>{a.risk}</Pill></td><td className="text-xs text-slate-400">{a.dependencies.map(d => byId(d).name).join(', ') || '—'}</td></tr>)}</tbody></table>) : <Empty />}
       </Card>
     </div>

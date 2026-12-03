@@ -12,8 +12,8 @@ export const PLACEHOLDER_INVESTMENT = 100
 
 export const DOMAINS: Domain[] = ['Experience', 'Engagement', 'Knowledge', 'Operations', 'Intelligence', 'Data', 'Integration', 'Legacy']
 export const DOMAIN_COLOR: Record<Domain, string> = {
-  Experience: '#38bdf8', Engagement: '#22d3ee', Knowledge: '#34d399', Operations: '#a3e635',
-  Intelligence: '#c084fc', Data: '#f472b6', Integration: '#fb923c', Legacy: '#94a3b8'
+  Experience: '#1a73e8', Engagement: '#129eaf', Knowledge: '#188038', Operations: '#7cb342',
+  Intelligence: '#9334e6', Data: '#e52592', Integration: '#e8710a', Legacy: '#80868b'
 }
 export const DOMAIN_OWNER: Record<Domain, string> = {
   Experience: 'VP Digital Experience', Engagement: 'VP Channel Strategy', Knowledge: 'Head of Knowledge Office',
@@ -37,7 +37,7 @@ const a = (
   diff: dims[0], maturity: dims[1], control: dims[2], integ: dims[3], vendor: dims[4], blurb })
 
 // dims = [differentiation, market maturity, control requirement, integration complexity, vendor dependency]
-export const RAW: Asset[] = [
+export const DEMO_ASSETS: Asset[] = [
   a(1, 'Unified Agent Workspace', 'Experience', 'Agent Desktop', 'Platform', 'Growth', 9, 78, 7, 'Built', 8, 'High', 'Validated', [8, 5, 8, 8, 3], 'Single workspace that brings guidance, context and actions into one working surface.'),
   a(2, 'Guided Interaction Canvas', 'Experience', 'Agent Desktop', 'Capability', 'Mature', 5, 40, 6, 'Hybrid', 4, 'Medium', 'Validated', [5, 6, 5, 6, 5], 'Scripted interaction flows that overlap with the unified workspace.'),
   a(3, 'Customer Self-Service Portal', 'Experience', 'Digital Front Door', 'Capability', 'Mature', 7, 82, 4, 'Purchased', 3, 'Low', 'Validated', [3, 8, 3, 4, 6], 'Authenticated self-service for common requests and status tracking.'),
@@ -66,7 +66,7 @@ export const RAW: Asset[] = [
 ]
 
 export type EdgeType = 'dependency' | 'integration'
-export const EDGES: [number, number, EdgeType][] = [
+export const DEMO_EDGES: [number, number, EdgeType][] = [
   [1, 4, 'dependency'], [1, 18, 'dependency'], [1, 8, 'dependency'], [1, 11, 'integration'], [2, 8, 'dependency'], [2, 4, 'dependency'],
   [3, 21, 'integration'], [3, 18, 'dependency'], [4, 5, 'integration'], [4, 6, 'integration'], [4, 21, 'dependency'], [4, 15, 'integration'],
   [5, 21, 'integration'], [6, 21, 'integration'], [7, 4, 'dependency'], [7, 18, 'dependency'], [7, 15, 'dependency'],
@@ -77,3 +77,6 @@ export const EDGES: [number, number, EdgeType][] = [
   [18, 21, 'dependency'], [18, 22, 'integration'], [19, 21, 'dependency'], [20, 18, 'dependency'], [20, 19, 'dependency'],
   [22, 21, 'integration'], [23, 21, 'dependency'], [24, 19, 'dependency'], [24, 20, 'integration'], [25, 6, 'dependency'], [25, 21, 'integration']
 ]
+
+// Live edge list (mutated in place by loadPortfolio when a CSV is imported).
+export const EDGES: [number, number, EdgeType][] = [...DEMO_EDGES]

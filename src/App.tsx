@@ -1,8 +1,12 @@
-import { useMemo, useState } from 'react'
-import { ASSETS, REC_COLOR, RISK_COLOR, SRC_COLOR, byId } from './logic'
-import { DOMAIN_COLOR } from './data'
+import { useEffect, useMemo, useState } from 'react'
+import { ASSETS, REC_COLOR, RISK_COLOR, SRC_COLOR, byId, loadDemo, loadPortfolio } from './logic'
+import { DOMAIN_COLOR, EDGES } from './data'
 import { Pill, Radar } from './charts'
 import { ActionCenter, Architecture, BuildBuy, Explorer, Filters, Overview, PageProps, Rationalization } from './pages'
+import ImportDialog from './ImportDialog'
+import { ImportResult } from './csv'
+import { fetchPortfolio, savePortfolio, supabase } from './supabase'
+import CloudDialog from './CloudDialog'
 
 const NAV = [
   { id: 'overview', label: 'Executive Overview', icon: '◎' },
@@ -16,61 +20,128 @@ const PAGES: Record<string, (p: PageProps) => JSX.Element> = {
   overview: Overview, explorer: Explorer, rationalization: Rationalization, architecture: Architecture, buildbuy: BuildBuy, actions: ActionCenter
 }
 
+const STORE = 'pdip.portfolio.v1'
+// Restore a previously imported dataset (browser-local) before the first render.
+let imported = false
+try {
+  const saved = localStorage.getItem(STORE)
+  if (saved) { const p = JSON.parse(saved); loadPortfolio(p.assets, p.edges); imported = true }
+} catch { /* ignore corrupt storage and fall back to demo data */ }
+
 export default function App() {
   const [page, setPage] = useState('overview')
   const [filters, setFilters] = useState<Filters>({})
   const [openId, setOpenId] = useState<number>()
+  const [importing, setImporting] = useState(false)
+  const [rev, setRev] = useState(0)
+  const [custom, setCustom] = useState(imported)
+  const [user, setUser] = useState<string | null>(null)
+  const [cloudDlg, setCloudDlg] = useState(false)
+  const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null)
+  const note = (msg: string, err = false) => { setToast({ msg, err }); setTimeout(() => setToast(null), 5000) }
   const setFilter = (f: Partial<Filters>) => setFilters(s => ({ ...s, ...f }))
   const assets = useMemo(() => ASSETS.filter(a =>
     (!filters.domain || a.domain === filters.domain) && (!filters.rec || a.rec === filters.rec) && (!filters.risk || a.risk === filters.risk) &&
-    (!filters.own || a.own === filters.own) && (!filters.life || a.life === filters.life) && (!filters.val || a.validation === filters.val)), [filters])
+    (!filters.own || a.own === filters.own) && (!filters.life || a.life === filters.life) && (!filters.val || a.validation === filters.val)), [filters, rev])
   const active = Object.entries(filters).filter(([, v]) => v) as [string, string][]
   const Page = PAGES[page]
+
+  const applyRemote = (p: { assets: Parameters<typeof loadPortfolio>[0]; edges: Parameters<typeof loadPortfolio>[1] }) => {
+    loadPortfolio(p.assets, p.edges)
+    setFilters({}); setOpenId(undefined); setCustom(true); setRev(v => v + 1)
+  }
+  const loadCloud = async (quiet = false) => {
+    try {
+      const p = await fetchPortfolio()
+      if (p) { applyRemote(p); note(`Loaded ${p.assets.length} assets from Supabase.`) }
+      else if (!quiet) note('Your Supabase workspace is empty. Import a CSV to populate it.')
+    } catch (e) { note(`Could not load from Supabase: ${(e as Error).message}`, true) }
+  }
+  useEffect(() => {
+    if (!supabase) return
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user.email ?? null))
+    const { data: sub } = supabase.auth.onAuthStateChange((ev, s) => {
+      setUser(s?.user.email ?? null)
+      if (ev === 'SIGNED_IN' && s) setTimeout(() => loadCloud(true), 0)
+    })
+    return () => sub.subscription.unsubscribe()
+  }, [])
+
+  const applyImport = (r: ImportResult) => {
+    loadPortfolio(r.assets, r.edges)
+    try { localStorage.setItem(STORE, JSON.stringify({ assets: r.assets, edges: r.edges })) } catch { /* storage may be unavailable */ }
+    setFilters({}); setOpenId(undefined); setCustom(true); setRev(v => v + 1); setImporting(false); setPage('overview')
+    if (user) savePortfolio(r.assets, r.edges).then(() => note('Saved to Supabase.')).catch(e => note(`Imported locally, but saving to Supabase failed: ${e.message}`, true))
+  }
+  const resetDemo = () => {
+    loadDemo(); try { localStorage.removeItem(STORE) } catch { /* ignore */ }
+    setFilters({}); setOpenId(undefined); setCustom(false); setRev(v => v + 1)
+  }
+
   return (
-    <div className="flex min-h-full flex-col bg-ink-950 text-slate-200 md:flex-row" style={{ backgroundImage: 'radial-gradient(1000px 500px at 80% -10%, rgba(99,102,241,.14), transparent)' }}>
-      <aside className="border-b border-white/10 bg-ink-900/80 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-b-0 md:border-r">
-        <div className="p-4"><div className="text-sm font-bold tracking-wide text-white">Portfolio<span className="text-sky-400"> Decision</span> Intelligence</div>
-          <div className="label mt-1">Synthetic demonstration data</div></div>
-        <nav className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
-          {NAV.map(n => (
-            <button key={n.id} onClick={() => setPage(n.id)} className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${page === n.id ? 'bg-sky-500/20 text-white' : 'text-slate-400 hover:bg-white/5'}`}>
-              <span className="w-4 text-center text-sky-300">{n.icon}</span>{n.label}</button>))}
-        </nav>
-      </aside>
-      <main className="min-w-0 flex-1 p-4 md:p-6">
-        <header className="mb-4 flex flex-wrap items-center gap-2">
-          <h1 className="mr-2 text-xl font-semibold text-white">{NAV.find(n => n.id === page)!.label}</h1>
-          {active.map(([k, v]) => <button key={k} onClick={() => setFilter({ [k]: undefined })} className="rounded-full border border-sky-400/50 bg-sky-500/10 px-2.5 py-0.5 text-xs text-sky-200 hover:bg-sky-500/20">{k}: {v} ✕</button>)}
-          {active.length > 0 && <button onClick={() => setFilters({})} className="text-xs text-slate-400 underline">Clear all</button>}
-          <span className="ml-auto text-xs text-slate-500">{assets.length}/{ASSETS.length} assets in view</span>
-        </header>
-        <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} />
-      </main>
-      {openId && <Detail id={openId} close={() => setOpenId(undefined)} open={setOpenId} />}
+    <div className="flex min-h-full flex-col bg-ink-950 text-slate-300">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-white/10 bg-[#fff] px-4">
+        <div className="flex items-center gap-2">
+          <span className="grid grid-cols-2 gap-[2px]">{['#4285f4', '#ea4335', '#fbbc04', '#34a853'].map(c => <i key={c} className="block h-2 w-2 rounded-full" style={{ background: c }} />)}</span>
+          <span className="text-[17px] font-medium text-slate-300">Portfolio Decision Intelligence</span>
+        </div>
+        <span className={`ml-2 hidden rounded-full px-3 py-1 text-xs sm:inline ${custom ? 'bg-[#e6f4ea] text-[#137333]' : 'bg-[#f1f3f4] text-slate-400'}`}>
+          {custom ? `Imported data · ${ASSETS.length} assets` : 'Demo data (synthetic)'}
+        </span>
+        <div className="ml-auto flex items-center gap-2">
+          {supabase && <button onClick={() => setCloudDlg(true)} className="rounded-full border border-[#dadce0] px-4 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">{user ? `☁ ${user}` : '☁ Sign in to sync'}</button>}
+          {custom && <button onClick={resetDemo} className="rounded-full px-3 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">Reset to demo</button>}
+          <button onClick={() => setImporting(true)} className="rounded-full bg-[#1a73e8] px-5 py-1.5 text-sm font-medium text-[#fff] shadow-sm hover:bg-[#1765cc]">Import CSV</button>
+        </div>
+      </header>
+      <div className="flex flex-1 flex-col md:flex-row">
+        <aside className="border-b border-white/10 bg-[#fff] md:sticky md:top-14 md:h-[calc(100vh-56px)] md:w-64 md:shrink-0 md:border-b-0 md:border-r">
+          <nav className="flex gap-1 overflow-x-auto px-2 py-2 md:flex-col md:overflow-visible md:py-3 md:pr-3">
+            {NAV.map(n => (
+              <button key={n.id} onClick={() => setPage(n.id)}
+                className={`flex shrink-0 items-center gap-3 rounded-full px-4 py-2 text-left text-sm ${page === n.id ? 'bg-[#e8f0fe] font-medium text-[#1967d2]' : 'text-slate-300 hover:bg-white/5'}`}>
+                <span className="w-4 text-center">{n.icon}</span>{n.label}</button>))}
+          </nav>
+        </aside>
+        <main className="min-w-0 flex-1 p-4 md:p-6">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <h1 className="mr-2 text-[22px] font-normal text-white">{NAV.find(n => n.id === page)!.label}</h1>
+            {active.map(([k, v]) => <button key={k} onClick={() => setFilter({ [k]: undefined })} className="rounded-lg border border-[#dadce0] bg-[#e8f0fe] px-2.5 py-1 text-xs text-[#1967d2] hover:bg-[#d2e3fc]">{k}: {v} ✕</button>)}
+            {active.length > 0 && <button onClick={() => setFilters({})} className="text-xs text-sky-300 hover:underline">Clear all</button>}
+            <span className="ml-auto text-xs text-slate-500">{assets.length}/{ASSETS.length} assets in view</span>
+          </div>
+          <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} demo={!custom} onImport={() => setImporting(true)} />
+        </main>
+      </div>
+      {openId && byId(openId) && <Detail id={openId} close={() => setOpenId(undefined)} open={setOpenId} />}
+      {cloudDlg && supabase && <CloudDialog user={user} close={() => setCloudDlg(false)} load={() => { setCloudDlg(false); loadCloud() }}
+        save={() => { setCloudDlg(false); savePortfolio(ASSETS, EDGES).then(() => note('Saved to Supabase.')).catch(e => note(`Save failed: ${e.message}`, true)) }} />}
+      {toast && <div className={`fixed bottom-5 left-1/2 z-[70] -translate-x-1/2 rounded-lg px-5 py-3 text-sm shadow-xl ${toast.err ? 'bg-[#d93025] text-[#fff]' : 'bg-[#202124] text-[#fff]'}`}>{toast.msg}</div>}
+      {importing && <ImportDialog close={() => setImporting(false)} apply={applyImport} />}
     </div>
   )
 }
 
 function Detail({ id, close, open }: { id: number; close: () => void; open: (id: number) => void }) {
   const a = byId(id)
-  const Row = ({ k, v }: { k: string; v: React.ReactNode }) => <div className="flex justify-between border-b border-white/5 py-1.5 text-xs"><span className="text-slate-400">{k}</span><span className="text-right text-slate-200">{v}</span></div>
+  const Row = ({ k, v }: { k: string; v: React.ReactNode }) => <div className="flex justify-between border-b border-white/5 py-1.5 text-xs"><span className="text-slate-400">{k}</span><span className="text-right text-slate-300">{v}</span></div>
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={close}>
-      <aside className="h-full w-full max-w-md overflow-y-auto border-l border-white/10 bg-ink-900 p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3"><div><div className="label" style={{ color: DOMAIN_COLOR[a.domain] }}>{a.domain} · {a.family}</div><h2 className="mt-1 text-lg font-semibold text-white">{a.name}</h2></div>
-          <button onClick={close} className="rounded-md border border-white/15 px-2 py-1 text-sm hover:bg-white/10">✕</button></div>
-        <p className="mt-2 text-sm text-slate-400">{a.blurb}</p>
-        <div className="mt-4 rounded-lg border p-3" style={{ borderColor: REC_COLOR[a.rec] + '66', background: REC_COLOR[a.rec] + '12' }}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={close}>
+      <aside className="h-full w-full max-w-md overflow-y-auto bg-[#fff] p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3"><div><div className="label" style={{ color: DOMAIN_COLOR[a.domain] }}>{a.domain} · {a.family}</div><h2 className="mt-1 text-xl font-medium text-white">{a.name}</h2></div>
+          <button onClick={close} className="rounded-full px-2.5 py-1 text-lg text-slate-400 hover:bg-white/5">✕</button></div>
+        {a.blurb && <p className="mt-2 text-sm text-slate-400">{a.blurb}</p>}
+        <div className="mt-4 rounded-xl border p-3" style={{ borderColor: REC_COLOR[a.rec] + '66', background: REC_COLOR[a.rec] + '12' }}>
           <Pill color={REC_COLOR[a.rec]}>Recommendation: {a.rec}</Pill><p className="mt-2 text-xs text-slate-300">{a.recWhy}</p></div>
         <div className="mt-4"><Row k="Kind" v={a.kind} /><Row k="Lifecycle" v={a.life} /><Row k="Strategic value" v={`${a.value}/10`} /><Row k="Complexity" v={`${a.complexity}/10`} />
-          <Row k="Adoption" v={`${a.adoption}%`} /><Row k="Investment" v={`$${a.invest}`} /><Row k="Ownership today" v={a.own} />
+          <Row k="Adoption" v={`${a.adoption}%`} /><Row k="Investment" v={`$${a.invest.toLocaleString()}`} /><Row k="Ownership today" v={a.own} />
           <Row k="Risk" v={<Pill color={RISK_COLOR[a.risk]}>{a.risk}</Pill>} /><Row k="Validation" v={a.validation} /><Row k="Health score" v={a.health} /></div>
-        <div className="mt-4 rounded-lg border border-white/10 p-3"><div className="mb-1 flex items-center justify-between text-sm font-semibold">Sourcing<Pill color={SRC_COLOR[a.sourcing]}>{a.sourcing}</Pill></div>
+        <div className="mt-4 rounded-xl border border-white/10 p-3"><div className="mb-1 flex items-center justify-between text-sm font-medium">Sourcing<Pill color={SRC_COLOR[a.sourcing]}>{a.sourcing}</Pill></div>
           <Radar a={a} size={220} /><p className="text-xs text-slate-400">{a.srcWhy}</p></div>
         <div className="mt-4 text-xs"><div className="label mb-1">Depends on</div>
-          <div className="flex flex-wrap gap-1.5">{a.dependencies.map(d => <button key={d} onClick={() => open(d)} className="rounded-md bg-white/5 px-2 py-1 hover:bg-white/10">{byId(d).name}</button>)}{!a.dependencies.length && <span className="text-slate-500">Nothing</span>}</div>
+          <div className="flex flex-wrap gap-1.5">{a.dependencies.map(d => <button key={d} onClick={() => open(d)} className="rounded-full bg-[#f1f3f4] px-3 py-1 hover:bg-[#e8eaed]">{byId(d).name}</button>)}{!a.dependencies.length && <span className="text-slate-500">Nothing</span>}</div>
           <div className="label mb-1 mt-3">Depended on by ({a.dependents.length})</div>
-          <div className="flex flex-wrap gap-1.5">{a.dependents.map(d => <button key={d} onClick={() => open(d)} className="rounded-md bg-white/5 px-2 py-1 hover:bg-white/10">{byId(d).name}</button>)}{!a.dependents.length && <span className="text-slate-500">Nothing</span>}</div></div>
+          <div className="flex flex-wrap gap-1.5">{a.dependents.map(d => <button key={d} onClick={() => open(d)} className="rounded-full bg-[#f1f3f4] px-3 py-1 hover:bg-[#e8eaed]">{byId(d).name}</button>)}{!a.dependents.length && <span className="text-slate-500">Nothing</span>}</div></div>
       </aside>
     </div>
   )
