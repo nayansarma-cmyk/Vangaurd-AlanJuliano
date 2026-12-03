@@ -86,6 +86,40 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
     } catch (e) { notify(`Could not open the file: ${(e as Error).message}`, true) }
     setBusy(false)
   }
+  // Link a file on disk: whenever it is saved in Excel the app reloads it, keeping the chosen feeds.
+  const link = useRef<{ handle: any; stamp: number } | null>(null)
+  const [linked, setLinked] = useState('')
+  const linkFile = async () => {
+    const pick = (window as any).showOpenFilePicker
+    if (!pick) return notify('Linking needs Edge or Chrome. Use "Open another file" and re-open after each save instead.', true)
+    try {
+      const [handle] = await pick({ types: [{ description: 'Excel or CSV', accept: { 'application/octet-stream': ['.xlsx', '.csv'] } }] })
+      const f: File = await handle.getFile()
+      link.current = { handle, stamp: f.lastModified }
+      setLinked(f.name)
+      await open(f)
+    } catch (e) { if ((e as Error).name !== 'AbortError') notify(`Could not link the file: ${(e as Error).message}`, true) }
+  }
+  const wbNow = useRef(wb); wbNow.current = wb
+  useEffect(() => {
+    if (!linked) return
+    const t = setInterval(async () => {
+      const l = link.current; if (!l) return
+      try {
+        const f: File = await l.handle.getFile()
+        if (f.lastModified === l.stamp) return
+        l.stamp = f.lastModified
+        const cur = wbNow.current
+        const { wb: w, notes: n } = await openFile(f)
+        const names = new Set(w.sheets.map(x => x.name))
+        const keep = (r: Region | null) => (r && names.has(r.sheet) ? r : null)
+        const next = autoFeeds(w)
+        setWb({ ...next, portfolio: keep(cur?.portfolio ?? null) ?? next.portfolio, tco: keep(cur?.tco ?? null) ?? next.tco, tcoAxis: cur?.tcoAxis })
+        setNotes(n); notify(`Reloaded ${f.name} after it was saved.`)
+      } catch { /* file is probably still being written; try again on the next tick */ }
+    }, 1500)
+    return () => clearInterval(t)
+  }, [linked]) // eslint-disable-line react-hooks/exhaustive-deps
   const commit = () => { if (wb && sheet && draft !== rawText(cell)) setWb(setCell(wb, sheet.name, sel[0], sel[1], draft)) }
   const download = async () => {
     if (!wb || !comp) return
@@ -100,6 +134,7 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
         <h2 className="mt-2 text-xl font-medium text-white">Work in Excel, see it everywhere</h2>
         <p className="mt-2 max-w-xl text-sm text-slate-400">Open your Excel workbook (or a CSV). Its formulas are kept and recalculate when you edit a cell here. The Portfolio and TCO tabs read from this sheet, so every edit shows up across the dashboard. You can download it back as .xlsx at any time.</p>
         <button onClick={() => file.current?.click()} disabled={busy} className="mt-5 rounded-full bg-[#1a73e8] px-6 py-2 text-sm font-medium text-[#fff] hover:bg-[#1765cc] disabled:opacity-50">{busy ? 'Opening…' : 'Open Excel or CSV file'}</button>
+        <button onClick={linkFile} className="mt-2 rounded-full border border-[#1a73e8] px-6 py-2 text-sm font-medium text-[#1a73e8]">Link file (auto-refresh when saved in Excel)</button>
         <input ref={file} type="file" accept=".xlsx,.csv,.txt" className="hidden" onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
         <p className="mt-4 max-w-xl text-xs text-slate-500">Everything stays in your browser. Workbooks may contain commercially sensitive figures; check with Finance before sharing the dashboard.</p>
       </div>
@@ -126,6 +161,7 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={() => file.current?.click()} disabled={busy} className="rounded-full bg-[#1a73e8] px-5 py-1.5 text-sm font-medium text-[#fff] hover:bg-[#1765cc]">{busy ? 'Opening…' : 'Open another file'}</button>
+        <button onClick={linkFile} title="Pick the file once; the app reloads it every time you save it in Excel" className="rounded-full border border-[#1a73e8] px-4 py-1.5 text-sm font-medium text-[#1a73e8]">{linked ? `Linked: ${linked}` : 'Link file (auto-refresh)'}</button>
         <button onClick={download} className="rounded-full border border-[#dadce0] px-4 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">Download .xlsx</button>
         <button onClick={() => setWb(addRow(wb, sheet.name))} className="rounded-full px-3 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">+ Row</button>
         <button onClick={() => setWb(addColumn(wb, sheet.name))} className="rounded-full px-3 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">+ Column</button>
