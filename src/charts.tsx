@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { DOMAINS, DOMAIN_COLOR, Domain, EDGES, EdgeType } from './data'
+import { DOMAINS, domainColor, Domain, EDGES, EdgeType } from './data'
 import { EAsset, REC_COLOR, RECS, Rec, SRC_COLOR, byId } from './logic'
+import { RULES } from './rules'
 
 export const Pill = ({ color, children }: { color: string; children: React.ReactNode }) => (
   <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ background: color + '22', color, border: `1px solid ${color}55` }}>{children}</span>
@@ -30,8 +31,8 @@ export function Treemap({ assets, active, onDomain, onAsset }: { assets: EAsset[
     <div className="relative h-full min-h-[280px] w-full">
       {tiles.map(t => (
         <div key={t.d.d} className="absolute p-[2px]" style={{ left: `${t.r.x}%`, top: `${t.r.y}%`, width: `${t.r.w}%`, height: `${t.r.h}%` }}>
-          <div className={`relative h-full w-full overflow-hidden rounded-lg border ${active === t.d.d ? 'border-[#202124]' : 'border-white/10'}`} style={{ background: DOMAIN_COLOR[t.d.d] + '14' }}>
-            <button onClick={() => onDomain(t.d.d)} className="absolute left-1.5 top-1 z-10 text-[10px] font-semibold uppercase tracking-wider hover:underline" style={{ color: DOMAIN_COLOR[t.d.d] }}>{t.d.d}</button>
+          <div className={`relative h-full w-full overflow-hidden rounded-lg border ${active === t.d.d ? 'border-[#202124]' : 'border-white/10'}`} style={{ background: domainColor(t.d.d) + '14' }}>
+            <button onClick={() => onDomain(t.d.d)} className="absolute left-1.5 top-1 z-10 text-[10px] font-semibold uppercase tracking-wider hover:underline" style={{ color: domainColor(t.d.d) }}>{t.d.d}</button>
             <div className="absolute inset-x-0 bottom-0 top-5">
               {t.kids.map(k => (
                 <button key={k.d.id} onClick={() => onAsset(k.d.id)} title={`${k.d.name} · ${k.d.rec}`}
@@ -209,7 +210,7 @@ export function Network({ assets, edgeTypes, hover, setHover, onAsset }: { asset
         onMouseMove={e => { if (drag) { setPan(p => ({ x: p.x + (e.clientX - drag.x) / zoom, y: p.y + (e.clientY - drag.y) / zoom })); setDrag({ x: e.clientX, y: e.clientY }) } }}>
         <defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8z" fill="#64748b" /></marker></defs>
         {DOMAINS.map((d, di) => { const ang = (di / DOMAINS.length) * 2 * Math.PI - Math.PI / 2
-          return <text key={d} x={CX + Math.cos(ang) * 205} y={CY + Math.sin(ang) * 175 + (Math.sin(ang) > 0 ? 82 : -66)} textAnchor="middle" fontSize="11" fontWeight="700" fill={DOMAIN_COLOR[d]} opacity=".8">{d.toUpperCase()}</text> })}
+          return <text key={d} x={CX + Math.cos(ang) * 205} y={CY + Math.sin(ang) * 175 + (Math.sin(ang) > 0 ? 82 : -66)} textAnchor="middle" fontSize="11" fontWeight="700" fill={domainColor(d)} opacity=".8">{d.toUpperCase()}</text> })}
         {edges.map(([f, t, ty], i) => {
           const p = pos.get(f)!, q = pos.get(t)!, on = hover && (f === hover || t === hover)
           return <line key={i} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} stroke={on ? '#202124' : '#80868b'} strokeOpacity={hover ? (on ? 0.95 : 0.06) : 0.35}
@@ -219,8 +220,8 @@ export function Network({ assets, edgeTypes, hover, setHover, onAsset }: { asset
           const p = pos.get(a.id)!, r = 6 + Math.min(10, a.dependents.length * 0.9), dim = hover && !near.has(a.id)
           return (
             <g key={a.id} opacity={dim ? 0.2 : 1} className="cursor-pointer" onMouseEnter={() => setHover(a.id)} onMouseLeave={() => setHover(undefined)} onClick={() => onAsset(a.id)}>
-              <circle cx={p[0]} cy={p[1]} r={r} fill={DOMAIN_COLOR[a.domain]} fillOpacity=".8" stroke={a.dependents.length >= 5 ? '#d93025' : '#ffffff'} strokeWidth={a.dependents.length >= 5 ? 2.5 : 1.5} />
-              {(hover === a.id || near.has(a.id) || a.dependents.length >= 5) && <text x={p[0]} y={p[1] - r - 4} textAnchor="middle" fontSize="9" className="fill-slate-100" style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 3 }}>{a.name}</text>}
+              <circle cx={p[0]} cy={p[1]} r={r} fill={domainColor(a.domain)} fillOpacity=".8" stroke={a.dependents.length >= RULES.spofDependents ? '#d93025' : '#ffffff'} strokeWidth={a.dependents.length >= RULES.spofDependents ? 2.5 : 1.5} />
+              {(hover === a.id || near.has(a.id) || a.dependents.length >= RULES.spofDependents) && <text x={p[0]} y={p[1] - r - 4} textAnchor="middle" fontSize="9" className="fill-slate-100" style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 3 }}>{a.name}</text>}
             </g>)
         })}
       </svg>

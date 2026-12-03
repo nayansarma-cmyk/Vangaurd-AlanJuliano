@@ -1,0 +1,177 @@
+import FormulaParser from 'fast-formula-parser'
+import { parseCSV } from './csv'
+
+// A small spreadsheet model: sheets of cells, each cell either a value or a formula (with the value Excel last calculated).
+export type Val = string | number | boolean | null
+export interface Cell { v: Val; f?: string }
+export interface Sheet { name: string; rows: Cell[][] }
+export interface Workbook {
+  name: string
+  sheets: Sheet[]
+  portfolioSheet: string          // sheet that feeds the Portfolio tabs ('' = none)
+  tcoSheet: string                // sheet that feeds the TCO tab ('' = none)
+  headerRow: number               // 1-based row holding the column headers
+  tcoPeriodHeaders?: string[]     // optional override: cost columns (by header name) that make up the TCO total
+  tcoAxis?: 'time' | 'component'
+}
+export interface Computed { sheets: Map<string, Val[][]>; errors: number; unsupported: number }
+
+const STORE = 'pdip.workbook.v1'
+const MAX_ROWS = 5000, MAX_COLS = 200
+
+export function loadWorkbook(): Workbook | null {
+  try { const s = localStorage.getItem(STORE); return s ? JSON.parse(s) : null } catch { return null }
+}
+/** Returns false when the browser refuses to store it (for example the file is too large). */
+export function saveWorkbook(wb: Workbook | null): boolean {
+  try { if (wb) localStorage.setItem(STORE, JSON.stringify(wb)); else localStorage.removeItem(STORE); return true } catch { return false }
+}
+
+export const colName = (c: number): string => { let s = '', n = c + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26) } return s }
+export const addr = (r: number, c: number) => `${colName(c)}${r + 1}`
+
+// ---------------------------------------------------------------- calculation
+/** Evaluates every formula. Unsupported functions keep the value Excel cached in the file. */
+export function computeWorkbook(wb: Workbook): Computed {
+  const byName = new Map(wb.sheets.map(s => [s.name, s]))
+  const done = new Map<string, Val>(), busy = new Set<string>()
+  let errors = 0, unsupported = 0
+  const key = (sh: string, r: number, c: number) => `${sh}\u0001${r}\u0001${c}`
+  const evalCell = (sh: string, r: number, c: number): Val => {
+    const k = key(sh, r, c)
+    if (done.has(k)) return done.get(k)!
+    const cell = byName.get(sh)?.rows[r]?.[c]
+    if (!cell) return null
+    if (!cell.f) { done.set(k, cell.v); return cell.v }
+    if (busy.has(k)) { errors++; return '#CYCLE!' } // circular reference
+    busy.add(k)
+    let out: Val
+    try {
+      const res = parser.parse(cell.f, { sheet: sh, row: r + 1, col: c + 1 })
+      if (res && typeof res === 'object' && 'error' in res) { out = String(res.error); errors++ }
+      else if (Array.isArray(res)) out = (res[0]?.[0] ?? null) as Val
+      else out = (res ?? null) as Val
+    } catch {
+      unsupported++
+      out = cell.v // function not implemented by the engine: keep the value Excel cached
+    }
+    busy.delete(k)
+    done.set(k, out)
+    return out
+  }
+  const parser = new FormulaParser({
+    onCell: ({ sheet, row, col }: { sheet: string; row: number; col: number }) => evalCell(sheet, row - 1, col - 1),
+    onRange: ({ sheet, from, to }: { sheet: string; from: { row: number; col: number }; to: { row: number; col: number } }) => {
+      const out: Val[][] = []
+      for (let r = from.row; r <= to.row; r++) { const line: Val[] = []; for (let c = from.col; c <= to.col; c++) line.push(evalCell(sheet, r - 1, c - 1)); out.push(line) }
+      return out
+    }
+  })
+  const sheets = new Map<string, Val[][]>()
+  wb.sheets.forEach(s => sheets.set(s.name, s.rows.map((row, r) => row.map((_, c) => evalCell(s.name, r, c)))))
+  return { sheets, errors, unsupported }
+}
+
+/** Computed values of a sheet as text, starting at the header row. Feeds the portfolio and TCO importers. */
+export function sheetTable(comp: Computed | null, sheet: string, headerRow: number): string[][] {
+  const vals = comp?.sheets.get(sheet)
+  if (!vals) return []
+  return vals.slice(Math.max(0, headerRow - 1)).map(r => r.map(v => (v === null || v === undefined ? '' : typeof v === 'number' ? String(Math.round(v * 1e9) / 1e9) : String(v))))
+}
+
+// ---------------------------------------------------------------- editing
+/** Turns what the user typed into a cell: "=A1+B1" is a formula, anything else a number, TRUE/FALSE or text. */
+export function parseInput(text: string, prev?: Cell): Cell {
+  const t = text.trim()
+  if (t.startsWith('=') && t.length > 1) return { v: prev?.v ?? null, f: t.slice(1) }
+  if (t === '') return { v: null }
+  if (/^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(t)) return { v: Number(t) }
+  if (/^(true|false)$/i.test(t)) return { v: t.toLowerCase() === 'true' }
+  return { v: text }
+}
+export const rawText = (c?: Cell): string => (!c ? '' : c.f ? `=${c.f}` : c.v === null || c.v === undefined ? '' : String(c.v))
+
+export function setCell(wb: Workbook, sheet: string, r: number, c: number, text: string): Workbook {
+  return {
+    ...wb,
+    sheets: wb.sheets.map(s => {
+      if (s.name !== sheet) return s
+      const rows = s.rows.map(x => x.slice())
+      while (rows.length <= r) rows.push([])
+      const width = Math.max(...rows.map(x => x.length), c + 1)
+      rows.forEach(x => { while (x.length < width) x.push({ v: null }) })
+      rows[r][c] = parseInput(text, rows[r][c])
+      return { ...s, rows }
+    })
+  }
+}
+export const addRow = (wb: Workbook, sheet: string): Workbook => ({ ...wb, sheets: wb.sheets.map(s => s.name !== sheet ? s : { ...s, rows: [...s.rows, Array.from({ length: s.rows[0]?.length ?? 1 }, () => ({ v: null }))] }) })
+export const addColumn = (wb: Workbook, sheet: string): Workbook => ({ ...wb, sheets: wb.sheets.map(s => s.name !== sheet ? s : { ...s, rows: s.rows.map(r => [...r, { v: null }]) }) })
+
+// ---------------------------------------------------------------- Excel / CSV in and out
+const ensureRect = (rows: Cell[][]): Cell[][] => {
+  const w = Math.max(1, ...rows.map(r => r.length))
+  return rows.map(r => { const o = r.slice(); while (o.length < w) o.push({ v: null }); return o })
+}
+
+export async function openFile(file: File): Promise<{ wb: Workbook; notes: string[] }> {
+  const notes: string[] = []
+  const base = file.name.replace(/\.[^.]+$/, '')
+  if (/\.csv$|\.txt$/i.test(file.name)) {
+    const table = parseCSV(await file.text())
+    const rows = table.map(r => r.map((t): Cell => (/^-?\d+(\.\d+)?$/.test(t.trim()) ? { v: Number(t) } : { v: t === '' ? null : t })))
+    notes.push('CSV files cannot carry formulas. Type formulas in the grid, or open an .xlsx file to keep your own.')
+    return { wb: { name: base, sheets: [{ name: base.slice(0, 31) || 'Sheet1', rows: ensureRect(rows) }], portfolioSheet: '', tcoSheet: '', headerRow: 1 }, notes }
+  }
+  const ExcelJS = (await import('exceljs')).default
+  const book = new ExcelJS.Workbook()
+  await book.xlsx.load(await file.arrayBuffer())
+  const sheets: Sheet[] = []
+  book.eachSheet(ws => {
+    const nr = Math.min(ws.rowCount, MAX_ROWS), nc = Math.min(ws.columnCount, MAX_COLS)
+    if (ws.rowCount > MAX_ROWS || ws.columnCount > MAX_COLS) notes.push(`Sheet "${ws.name}" was cut to ${MAX_ROWS} rows and ${MAX_COLS} columns.`)
+    const rows: Cell[][] = []
+    for (let r = 1; r <= nr; r++) {
+      const row: Cell[] = []
+      for (let c = 1; c <= nc; c++) {
+        const cell = ws.getCell(r, c)
+        const raw = cell.value as unknown
+        if (raw === null || raw === undefined) { row.push({ v: null }); continue }
+        if (cell.type === ExcelJS.ValueType.Formula || (typeof raw === 'object' && raw !== null && ('formula' in raw || 'sharedFormula' in raw))) {
+          const res = (raw as { result?: unknown }).result
+          const f = cell.formula
+          const v = res instanceof Date ? res.toISOString().slice(0, 10) : typeof res === 'object' && res !== null ? String((res as { error?: string }).error ?? '') : ((res ?? null) as Val)
+          row.push(f ? { v, f } : { v })
+        } else if (raw instanceof Date) row.push({ v: raw.toISOString().slice(0, 10) })
+        else if (typeof raw === 'object') {
+          const o = raw as { richText?: { text: string }[]; text?: string; error?: string }
+          row.push({ v: o.richText ? o.richText.map(t => t.text).join('') : (o.text ?? o.error ?? String(cell.text ?? '')) })
+        } else row.push({ v: raw as Val })
+      }
+      rows.push(row)
+    }
+    sheets.push({ name: ws.name, rows: ensureRect(rows) })
+  })
+  if (!sheets.length) throw new Error('The workbook has no sheets.')
+  const formulas = sheets.reduce((n, s) => n + s.rows.reduce((m, r) => m + r.filter(c => c.f).length, 0), 0)
+  notes.push(formulas ? `${formulas} formula(s) were kept and will recalculate when you edit.` : 'No formulas found in this workbook.')
+  notes.push('Cell formatting, charts and pivot tables are not carried over; values and formulas are.')
+  return { wb: { name: base, sheets, portfolioSheet: '', tcoSheet: '', headerRow: 1 }, notes }
+}
+
+/** Writes the workbook back to .xlsx with formulas intact (and the latest calculated values cached). */
+export async function exportXlsx(wb: Workbook, comp: Computed): Promise<Blob> {
+  const ExcelJS = (await import('exceljs')).default
+  const book = new ExcelJS.Workbook()
+  wb.sheets.forEach(s => {
+    const ws = book.addWorksheet(s.name)
+    const vals = comp.sheets.get(s.name)
+    s.rows.forEach((row, r) => row.forEach((cell, c) => {
+      const target = ws.getCell(r + 1, c + 1)
+      if (cell.f) target.value = { formula: cell.f, result: (vals?.[r]?.[c] ?? undefined) as never }
+      else if (cell.v !== null && cell.v !== '') target.value = cell.v as never
+    }))
+  })
+  const buf = await book.xlsx.writeBuffer()
+  return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+}

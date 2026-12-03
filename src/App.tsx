@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ASSETS, REC_COLOR, RISK_COLOR, SRC_COLOR, byId, clearPortfolio, loadPortfolio } from './logic'
-import { DOMAIN_COLOR, EDGES } from './data'
+import { domainColor, EDGES } from './data'
 import { Pill, Radar } from './charts'
 import { ActionCenter, Architecture, BuildBuy, Explorer, Filters, Overview, PageProps, Rationalization } from './pages'
 import ImportDialog from './ImportDialog'
-import { ImportResult } from './csv'
+import { ImportResult, importAssets } from './csv'
 import { fetchPortfolio, savePortfolio, supabase } from './supabase'
 import CloudDialog from './CloudDialog'
+import TcoPage from './TcoPage'
+import WorkbookPage, { Feeds } from './WorkbookPage'
+import RulesPage from './RulesPage'
+import { Workbook, computeWorkbook, loadWorkbook, saveWorkbook, sheetTable } from './workbook'
+import { TcoData, buildTco, detectMapping, numericColumns } from './tco'
 
 const NAV = [
-  { id: 'overview', label: 'Executive Overview', icon: '◎' },
+  { id: 'workbook', label: 'Workbook (Excel)', icon: '▤' },
+  { id: 'tco', label: 'TCO Overview', icon: '$' },
+  { id: 'overview', label: 'Portfolio Overview', icon: '◎' },
   { id: 'explorer', label: 'Portfolio Explorer', icon: '▦' },
   { id: 'rationalization', label: 'Rationalization Studio', icon: '◍' },
   { id: 'architecture', label: 'Architecture Map', icon: '⌬' },
   { id: 'buildbuy', label: 'Build vs Buy Center', icon: '⇄' },
-  { id: 'actions', label: 'Leadership Actions', icon: '⚑' }
+  { id: 'actions', label: 'Leadership Actions', icon: '⚑' },
+  { id: 'rules', label: 'Formulas', icon: 'ƒ' }
 ]
 const PAGES: Record<string, (p: PageProps) => JSX.Element> = {
   overview: Overview, explorer: Explorer, rationalization: Rationalization, architecture: Architecture, buildbuy: BuildBuy, actions: ActionCenter
@@ -29,7 +37,7 @@ try {
 } catch { /* ignore corrupt storage and fall back to an empty portfolio */ }
 
 export default function App() {
-  const [page, setPage] = useState('overview')
+  const [page, setPage] = useState('workbook')
   const [filters, setFilters] = useState<Filters>({})
   const [openId, setOpenId] = useState<number>()
   const [importing, setImporting] = useState(false)
@@ -39,6 +47,30 @@ export default function App() {
   const [cloudDlg, setCloudDlg] = useState(false)
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null)
   const note = (msg: string, err = false) => { setToast({ msg, err }); setTimeout(() => setToast(null), 5000) }
+  // ---- Excel workbook: the live source for the Portfolio and TCO tabs
+  const [wb, setWbState] = useState<Workbook | null>(loadWorkbook)
+  const setWb = (w: Workbook | null) => {
+    setWbState(w)
+    if (!saveWorkbook(w)) note('This workbook is too large to keep in the browser and will be lost on refresh. Download it as .xlsx to keep your edits.', true)
+  }
+  const comp = useMemo(() => (wb ? computeWorkbook(wb) : null), [wb])
+  const feedPortfolio = useMemo(() => (wb?.portfolioSheet ? importAssets(sheetTable(comp, wb.portfolioSheet, wb.headerRow)) : null), [wb, comp])
+  const tcoWb = useMemo(() => {
+    if (!wb?.tcoSheet) return null
+    const t = sheetTable(comp, wb.tcoSheet, wb.headerRow)
+    if (t.length < 2) return { data: { rows: [], periods: [], currency: '$' } as TcoData, cols: [] as string[], cands: [] as string[] }
+    const m = detectMapping(t)
+    if (wb.tcoPeriodHeaders) m.periods = wb.tcoPeriodHeaders.map(h => t[0].indexOf(h)).filter(i => i >= 0)
+    if (wb.tcoAxis) m.axis = wb.tcoAxis
+    return { data: buildTco(t, m).data, cols: m.periods.map(i => t[0][i]), cands: numericColumns(t, m).map(i => t[0][i]) }
+  }, [wb, comp])
+  const feeds: Feeds = { portfolio: feedPortfolio, tcoRows: tcoWb?.data.rows.length ?? 0, tcoCols: tcoWb?.cols ?? [], tcoCandidates: tcoWb?.cands ?? [] }
+  useEffect(() => {
+    if (!wb?.portfolioSheet || !feedPortfolio) return
+    loadPortfolio(feedPortfolio.assets, feedPortfolio.edges)
+    setCustom(feedPortfolio.assets.length > 0); setRev(v => v + 1)
+  }, [feedPortfolio]) // eslint-disable-line react-hooks/exhaustive-deps
+  const detachWorkbookPortfolio = () => { if (wb?.portfolioSheet) setWb({ ...wb, portfolioSheet: '' }) }
   const setFilter = (f: Partial<Filters>) => setFilters(s => ({ ...s, ...f }))
   const assets = useMemo(() => ASSETS.filter(a =>
     (!filters.domain || a.domain === filters.domain) && (!filters.rec || a.rec === filters.rec) && (!filters.risk || a.risk === filters.risk) &&
@@ -47,6 +79,7 @@ export default function App() {
   const Page = PAGES[page]
 
   const applyRemote = (p: { assets: Parameters<typeof loadPortfolio>[0]; edges: Parameters<typeof loadPortfolio>[1] }) => {
+    detachWorkbookPortfolio()
     loadPortfolio(p.assets, p.edges)
     setFilters({}); setOpenId(undefined); setCustom(true); setRev(v => v + 1)
   }
@@ -68,12 +101,14 @@ export default function App() {
   }, [])
 
   const applyImport = (r: ImportResult) => {
+    detachWorkbookPortfolio()
     loadPortfolio(r.assets, r.edges)
     try { localStorage.setItem(STORE, JSON.stringify({ assets: r.assets, edges: r.edges })) } catch { /* storage may be unavailable */ }
     setFilters({}); setOpenId(undefined); setCustom(true); setRev(v => v + 1); setImporting(false); setPage('overview')
     if (user) savePortfolio(r.assets, r.edges).then(() => note('Saved to Supabase.')).catch(e => note(`Imported locally, but saving to Supabase failed: ${e.message}`, true))
   }
   const clearData = () => {
+    detachWorkbookPortfolio()
     clearPortfolio(); try { localStorage.removeItem(STORE) } catch { /* ignore */ }
     setFilters({}); setOpenId(undefined); setCustom(false); setRev(v => v + 1)
   }
@@ -110,7 +145,10 @@ export default function App() {
             {active.length > 0 && <button onClick={() => setFilters({})} className="text-xs text-sky-300 hover:underline">Clear all</button>}
             <span className="ml-auto text-xs text-slate-500">{assets.length}/{ASSETS.length} assets in view</span>
           </div>
-          <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} empty={ASSETS.length === 0} onImport={() => setImporting(true)} />
+          {page === 'workbook' ? <WorkbookPage wb={wb} setWb={setWb} comp={comp} feeds={feeds} notify={note} />
+            : page === 'tco' ? <TcoPage live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tcoSheet } : undefined} goWorkbook={() => setPage('workbook')} />
+            : page === 'rules' ? <RulesPage changed={() => setRev(v => v + 1)} />
+            : <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} empty={ASSETS.length === 0} onImport={() => setImporting(true)} />}
         </main>
       </div>
       {openId && byId(openId) && <Detail id={openId} close={() => setOpenId(undefined)} open={setOpenId} />}
@@ -128,7 +166,7 @@ function Detail({ id, close, open }: { id: number; close: () => void; open: (id:
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={close}>
       <aside className="h-full w-full max-w-md overflow-y-auto bg-[#fff] p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3"><div><div className="label" style={{ color: DOMAIN_COLOR[a.domain] }}>{a.domain} · {a.family}</div><h2 className="mt-1 text-xl font-medium text-white">{a.name}</h2></div>
+        <div className="flex items-start justify-between gap-3"><div><div className="label" style={{ color: domainColor(a.domain) }}>{a.domain} · {a.family}</div><h2 className="mt-1 text-xl font-medium text-white">{a.name}</h2></div>
           <button onClick={close} className="rounded-full px-2.5 py-1 text-lg text-slate-400 hover:bg-white/5">✕</button></div>
         {a.blurb && <p className="mt-2 text-sm text-slate-400">{a.blurb}</p>}
         <div className="mt-4 rounded-xl border p-3" style={{ borderColor: REC_COLOR[a.rec] + '66', background: REC_COLOR[a.rec] + '12' }}>

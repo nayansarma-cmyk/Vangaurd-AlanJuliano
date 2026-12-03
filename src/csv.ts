@@ -1,4 +1,4 @@
-import { Asset, DOMAINS, Domain, EDGES, EdgeType, Kind, Lifecycle, Ownership, Risk, Validation } from './data'
+import { Asset, EDGES, EdgeType, Kind, Lifecycle, Ownership, Risk, Validation } from './data'
 
 /** RFC-4180-style parser: quotes, escaped quotes, CRLF, BOM; delimiter auto-detected (comma, semicolon or tab). */
 export function parseCSV(input: string): string[][] {
@@ -22,79 +22,163 @@ export function parseCSV(input: string): string[][] {
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 const ALIASES: Record<string, string[]> = {
-  id: ['id', 'assetid'], name: ['name', 'assetname', 'asset'], domain: ['domain', 'capabilitydomain'], family: ['family', 'capabilityfamily'],
-  kind: ['kind', 'type', 'assettype'], lifecycle: ['lifecycle', 'lifecyclestatus', 'status'], value: ['value', 'strategicvalue'],
-  adoption: ['adoption', 'adoptionlevel', 'adoptionpct'], complexity: ['complexity', 'complexitylevel'], ownership: ['ownership', 'ownershiptype', 'sourcing'], owner: ['owner', 'assetowner', 'accountableowner'],
-  investment: ['investment', 'investmentrequired', 'cost', 'spend', 'amount'], risk: ['risk', 'risklevel'], validation: ['validation', 'validationstatus'],
-  differentiation: ['differentiation', 'strategicdifferentiation'], maturity: ['maturity', 'marketmaturity'], control: ['control', 'controlrequirement'],
-  integration: ['integration', 'integrationcomplexity'], vendor: ['vendor', 'vendordependency'], description: ['description', 'blurb', 'notes', 'summary'],
-  dependson: ['dependson', 'dependencies', 'dependency'], integrateswith: ['integrateswith', 'integrations']
+  id: ['id', 'assetid'],
+  name: ['name', 'assetname', 'asset', 'applicationorcomponent', 'application', 'component'],
+  domain: ['domain', 'capabilitydomain', 'architecturelayer', 'layer'],
+  family: ['family', 'capabilityfamily'],
+  kind: ['kind', 'type', 'assettype'],
+  lifecycle: ['lifecycle', 'lifecyclestatus', 'status', 'usagestatus'],
+  value: ['value', 'strategicvalue', 'strategicvaluescore'],
+  adoption: ['adoption', 'adoptionlevel', 'adoptionpct', 'useradoption'],
+  complexity: ['complexity', 'complexitylevel', 'maintenancecomplexityscore', 'maintenancecomplexity'],
+  ownership: ['ownership', 'ownershiptype', 'sourcing', 'capabilityownership'], sourced: ['capabilitysourced'],
+  owner: ['owner', 'assetowner', 'accountableowner', 'accountableteam'],
+  investment: ['investment', 'investmentrequired', 'cost', 'spend', 'amount', 'annualrun'],
+  risk: ['risk', 'risklevel', 'operationalrisk'],
+  validation: ['validation', 'validationstatus'],
+  evidence: ['scoringevidence'],
+  differentiation: ['differentiation', 'strategicdifferentiation'],
+  maturity: ['maturity', 'marketmaturity'],
+  control: ['control', 'controlrequirement', 'controlneed'],
+  integration: ['integration', 'integrationcomplexity', 'integrationload'],
+  vendor: ['vendor', 'vendordependency'],
+  description: ['description', 'blurb', 'notes', 'summary', 'scoringrationalevalidation', 'scoringrationale'],
+  recommendation: ['recommendation'],
+  dependson: ['dependson', 'dependencies', 'dependency'],
+  integrateswith: ['integrateswith', 'integrations']
 }
 export const COLUMNS = ['id', 'name', 'domain', 'family', 'kind', 'lifecycle', 'value', 'adoption', 'complexity', 'ownership', 'investment', 'risk', 'validation',
-  'differentiation', 'maturity', 'control', 'integration', 'vendor', 'owner', 'description', 'depends_on', 'integrates_with']
+  'differentiation', 'maturity', 'control', 'integration', 'vendor', 'owner', 'recommendation', 'description', 'depends_on', 'integrates_with']
 
 export interface ImportResult { assets: Asset[]; edges: [number, number, EdgeType][]; errors: string[]; warnings: string[]; rowCount: number }
 
+const RECS = ['Sustain', 'Invest', 'Modernize', 'Consolidate', 'Retire', 'Validate']
+const REC_SYN: Record<string, string> = {
+  keep: 'Sustain', retain: 'Sustain', maintain: 'Sustain', continue: 'Sustain', expand: 'Invest', modernise: 'Modernize', upgrade: 'Modernize', replace: 'Modernize',
+  merge: 'Consolidate', decommission: 'Retire', sunset: 'Retire', review: 'Validate', investigate: 'Validate'
+}
+const LEVEL: Record<string, number> = { verylow: 1.5, low: 3, medium: 5.5, med: 5.5, moderate: 5.5, high: 8, veryhigh: 9.5, critical: 9.5 }
 const pick = <T extends string>(v: string, opts: readonly T[], syn: Record<string, T> = {}): T | undefined => {
   const k = norm(v)
   return opts.find(o => norm(o) === k) ?? syn[k]
 }
+const number = (raw: string): number | null => {
+  const t = raw.trim()
+  if (t === '') return null
+  const n = Number(t.replace(/[%$€£,\s]/g, ''))
+  return Number.isFinite(n) ? n : null
+}
 
-export function importAssets(text: string): ImportResult {
+export function importAssets(input: string | string[][]): ImportResult {
   const res: ImportResult = { assets: [], edges: [], errors: [], warnings: [], rowCount: 0 }
-  const rows = parseCSV(text)
+  const rows = typeof input === "string" ? parseCSV(input) : input.filter(r => r.some(c => c.trim() !== ""))
   if (rows.length < 2) { res.errors.push('The file needs a header row and at least one data row.'); return res }
   const colIdx: Record<string, number> = {}
-  rows[0].forEach((h, i) => { for (const [k, al] of Object.entries(ALIASES)) if (al.includes(norm(h)) && colIdx[k] === undefined) colIdx[k] = i })
-  for (const req of ['name', 'domain']) if (colIdx[req] === undefined) res.errors.push(`Missing required column "${req}".`)
+  rows[0].forEach((h, i) => {
+    const n = norm(h)
+    for (const [k, al] of Object.entries(ALIASES)) {
+      if ((al.includes(n) || (k === 'control' && n.includes('controlneed'))) && colIdx[k] === undefined) colIdx[k] = i
+    }
+  })
+  for (const req of ['name', 'domain']) if (colIdx[req] === undefined) res.errors.push(`Missing required column "${req}" (accepted headers include "Application or component" and "Architecture layer").`)
   if (res.errors.length) return res
-  res.rowCount = rows.length - 1
+  const body = rows.slice(1)
+  res.rowCount = body.length
 
-  const get = (r: string[], k: string) => (colIdx[k] === undefined ? '' : (r[colIdx[k]] ?? '').trim())
+  const get = (r: string[], k: string): string => {
+    const v = colIdx[k] === undefined ? '' : (r[colIdx[k]] ?? '').trim()
+    return v === '' && k === 'ownership' ? get(r, 'sourced') : v // fall back to the second ownership-style column when the first is blank
+  }
   const defaulted = new Map<string, number>()
   const dflt = (k: string) => defaulted.set(k, (defaulted.get(k) ?? 0) + 1)
-  const num = (r: string[], k: string, lo: number, hi: number, d: number, line: number, errs: string[]): number => {
-    const raw = get(r, k).replace(/[$,%\s]/g, '')
-    if (raw === '') { dflt(k); return d }
-    const n = Number(raw)
-    if (!Number.isFinite(n) || n < lo || n > hi) { errs.push(`Row ${line}: "${k}" must be a number between ${lo} and ${hi} (got "${get(r, k)}").`); return d }
-    return n
+  const unparsed = new Map<string, Set<string>>()
+  const note = (k: string, v: string) => unparsed.set(k, (unparsed.get(k) ?? new Set()).add(v))
+
+  // Score columns may be 1-5, 1-10 or 0-100. Work out each column's scale from its own values and convert to 1-10 (adoption: 0-100).
+  const scale = new Map<string, number>()
+  const scaleNotes: string[] = []
+  for (const [k, target] of [['value', 10], ['complexity', 10], ['differentiation', 10], ['maturity', 10], ['control', 10], ['integration', 10], ['vendor', 10], ['adoption', 100]] as const) {
+    if (colIdx[k] === undefined) continue
+    const vals = body.map(r => number(get(r, k))).filter((v): v is number => v !== null)
+    const max = vals.length ? Math.max(...vals) : 0
+    const f = target === 10 ? (max <= 5 ? 2 : max <= 10 ? 1 : 0.1) : (max <= 5 ? 20 : max <= 10 ? 10 : 1)
+    scale.set(k, f)
+    if (f !== 1 && vals.length) scaleNotes.push(`${k} (max ${max}) rescaled by ×${f}`)
   }
-  const en = <T extends string>(r: string[], k: string, opts: readonly T[], d: T, line: number, errs: string[], syn: Record<string, T> = {}): T => {
+  const score = (r: string[], k: string, d: number, target: 10 | 100 = 10): number => {
+    const raw = get(r, k)
+    if (raw === '') { dflt(k); return d }
+    const lvl = LEVEL[norm(raw)]
+    if (lvl !== undefined) return target === 10 ? lvl : lvl * 10
+    const n = number(raw)
+    if (n === null) { note(k, raw); dflt(k); return d }
+    const v = Math.round(n * (scale.get(k) ?? 1) * 10) / 10
+    return Math.min(target, Math.max(target === 10 ? 1 : 0, v))
+  }
+  const en = <T extends string>(r: string[], k: string, opts: readonly T[], d: T, syn: Record<string, T> = {}): T => {
     const raw = get(r, k)
     if (raw === '') { dflt(k); return d }
     const v = pick(raw, opts, syn)
-    if (!v) { errs.push(`Row ${line}: "${k}" value "${raw}" is not one of ${opts.join(', ')}.`); return d }
+    if (!v) { note(k, raw); return d }
     return v
+  }
+  const maxInv = Math.max(0, ...body.map(r => number(get(r, 'investment')) ?? 0))
+  const maxRisk = Math.max(5, ...body.map(x => number(get(x, 'risk')) ?? 0))
+  const riskNum = (raw: string): Risk | undefined => {
+    const n = number(raw)
+    if (n === null) return undefined
+    const q = n / maxRisk
+    return q <= 0.33 ? 'Low' : q <= 0.66 ? 'Medium' : q <= 0.85 ? 'High' : 'Critical'
   }
 
   const refs: { from: number; type: EdgeType; tokens: string[]; line: number }[] = []
   const usedIds = new Set<number>()
+  const domainCase = new Map<string, string>()
+  const evidenceAssumed = colIdx.validation === undefined && colIdx.evidence !== undefined
+  const diffFallback = colIdx.differentiation === undefined && colIdx.value !== undefined
   let auto = 1
-  rows.slice(1).forEach((r, i) => {
+  body.forEach((r, i) => {
     const line = i + 2, errs: string[] = []
     const name = get(r, 'name')
     if (!name) errs.push(`Row ${line}: name is empty.`)
-    const domain = pick(get(r, 'domain'), DOMAINS) as Domain | undefined
-    if (!domain) errs.push(`Row ${line}: domain "${get(r, 'domain')}" must be one of ${DOMAINS.join(', ')}.`)
+    const rawDomain = get(r, 'domain')
+    if (!rawDomain) errs.push(`Row ${line}: domain is empty.`)
+    const domain = domainCase.get(rawDomain.toLowerCase()) ?? (domainCase.set(rawDomain.toLowerCase(), rawDomain), rawDomain)
     let id: number
     const rawId = get(r, 'id')
-    if (rawId) { id = Number(rawId); if (!Number.isInteger(id) || id < 1) { errs.push(`Row ${line}: id must be a positive whole number.`); id = -1 } else if (usedIds.has(id)) errs.push(`Row ${line}: duplicate id ${id}.`) }
-    else { while (usedIds.has(auto)) auto++; id = auto }
-    const a: Asset = {
-      id, name, domain: domain ?? 'Legacy', family: get(r, 'family') || name, kind: 'Capability', life: 'Mature',
-      value: num(r, 'value', 1, 10, 5, line, errs), adoption: num(r, 'adoption', 0, 100, 50, line, errs), complexity: num(r, 'complexity', 1, 10, 5, line, errs),
-      own: 'Hybrid', owner: get(r, 'owner'), invest: num(r, 'investment', 0, 1e12, 0, line, errs), risk: 'Medium', validation: 'Unvalidated',
-      diff: num(r, 'differentiation', 1, 10, 5, line, errs), maturity: num(r, 'maturity', 1, 10, 5, line, errs), control: num(r, 'control', 1, 10, 5, line, errs),
-      integ: num(r, 'integration', 1, 10, 5, line, errs), vendor: num(r, 'vendor', 1, 10, 5, line, errs), blurb: get(r, 'description')
+    if (rawId && /^\d+$/.test(rawId) && Number(rawId) >= 1) {
+      id = Number(rawId)
+      if (usedIds.has(id)) errs.push(`Row ${line}: duplicate id ${id}.`)
+    } else {
+      // blank or non-numeric ids (for example "APP-014") are replaced by an automatic number
+      if (rawId) note('id', rawId)
+      while (usedIds.has(auto)) auto++
+      id = auto
     }
-    a.kind = en<Kind>(r, 'kind', ['Capability', 'Platform', 'Shared Service'], 'Capability', line, errs, { sharedservice: 'Shared Service', shared: 'Shared Service' })
-    a.life = en<Lifecycle>(r, 'lifecycle', ['Emerging', 'Growth', 'Mature', 'Declining', 'Sunset'], 'Mature', line, errs, { retired: 'Sunset', legacy: 'Sunset', new: 'Emerging' })
-    a.own = en<Ownership>(r, 'ownership', ['Built', 'Purchased', 'Hybrid'], 'Hybrid', line, errs,
-      { internal: 'Built', inhouse: 'Built', build: 'Built', custom: 'Built', buy: 'Purchased', bought: 'Purchased', vendor: 'Purchased', external: 'Purchased', cots: 'Purchased' })
-    a.risk = en<Risk>(r, 'risk', ['Low', 'Medium', 'High', 'Critical'], 'Medium', line, errs)
-    a.validation = en<Validation>(r, 'validation', ['Validated', 'Partially Validated', 'Unvalidated'], 'Unvalidated', line, errs,
+    const value = score(r, 'value', 5)
+    const a: Asset = {
+      id, name, domain, family: get(r, 'family') || name, kind: 'Capability', life: 'Mature',
+      value, adoption: score(r, 'adoption', 50, 100), complexity: score(r, 'complexity', 5),
+      own: 'Hybrid', owner: get(r, 'owner'), invest: Math.max(0, number(get(r, 'investment')) ?? 0), risk: 'Medium', validation: 'Unvalidated',
+      diff: diffFallback ? value : score(r, 'differentiation', 5), maturity: score(r, 'maturity', 5), control: score(r, 'control', 5),
+      integ: score(r, 'integration', 5), vendor: score(r, 'vendor', 5), blurb: get(r, 'description'), recommendation: ''
+    }
+    if (get(r, 'investment') === '') dflt('investment')
+    a.kind = en<Kind>(r, 'kind', ['Capability', 'Platform', 'Shared Service'], 'Capability', { sharedservice: 'Shared Service', shared: 'Shared Service' })
+    a.life = en<Lifecycle>(r, 'lifecycle', ['Emerging', 'Growth', 'Mature', 'Declining', 'Sunset'], 'Mature',
+      { retired: 'Sunset', legacy: 'Sunset', retiring: 'Sunset', unused: 'Sunset', decommissioned: 'Sunset', new: 'Emerging', pilot: 'Emerging', planned: 'Emerging',
+        active: 'Mature', inuse: 'Mature', live: 'Mature', inproduction: 'Mature' })
+    a.own = en<Ownership>(r, 'ownership', ['Built', 'Purchased', 'Hybrid'], 'Hybrid',
+      { internal: 'Built', inhouse: 'Built', build: 'Built', custom: 'Built', owned: 'Built', buy: 'Purchased', bought: 'Purchased', vendor: 'Purchased', external: 'Purchased', cots: 'Purchased',
+        saas: 'Purchased', commercial: 'Purchased', thirdparty: 'Purchased', mixed: 'Hybrid' })
+    const rawRisk = get(r, 'risk')
+    if (rawRisk === '') dflt('risk')
+    else a.risk = pick(rawRisk, ['Low', 'Medium', 'High', 'Critical'] as const, { med: 'Medium', moderate: 'Medium', severe: 'Critical' }) ?? riskNum(rawRisk) ?? (note('risk', rawRisk), 'Medium')
+    if (evidenceAssumed) a.validation = get(r, 'evidence') ? 'Validated' : 'Unvalidated'
+    else a.validation = en<Validation>(r, 'validation', ['Validated', 'Partially Validated', 'Unvalidated'], 'Unvalidated',
       { partial: 'Partially Validated', partiallyvalidated: 'Partially Validated', notvalidated: 'Unvalidated', unverified: 'Unvalidated', verified: 'Validated' })
+    const rawRec = get(r, 'recommendation')
+    if (rawRec) { const rc = pick(rawRec, RECS, REC_SYN); if (rc) a.recommendation = rc; else note('recommendation', rawRec) }
     if (errs.length) { res.errors.push(...errs); return }
     usedIds.add(id)
     res.assets.push(a)
@@ -115,6 +199,11 @@ export function importAssets(text: string): ImportResult {
     res.edges.push([ref.from, to, ref.type])
   }))
   if (unknown.length) res.warnings.push(`${unknown.length} dependency reference(s) did not match any asset id or name and were skipped (${unknown.slice(0, 3).join('; ')}${unknown.length > 3 ? '…' : ''}).`)
+  unparsed.forEach((vals, k) => res.warnings.push(`Column "${k}": ${vals.size} unrecognised value(s) were replaced by a default (${[...vals].slice(0, 4).join(', ')}${vals.size > 4 ? '…' : ''}).`))
+  if (scaleNotes.length) res.warnings.push(`Score scales were detected from your data: ${scaleNotes.join('; ')}.`)
+  if (evidenceAssumed) res.warnings.push('No validation column found: rows with Scoring Evidence filled in were treated as Validated. Check this assumption.')
+  if (diffFallback) res.warnings.push('No differentiation column found: strategic value was used for differentiation in the build-vs-buy score.')
+  if (colIdx.investment !== undefined && maxInv === 0) res.warnings.push('Every investment value is 0 or blank, so charts sized by investment will look uniform.')
   if (defaulted.size) res.warnings.push(`Defaults were used for blank or missing values in: ${[...defaulted.keys()].join(', ')}. Add these columns to your file for accurate recommendations.`)
   const names = new Map<string, number>()
   res.assets.forEach(a => names.set(a.name.toLowerCase(), (names.get(a.name.toLowerCase()) ?? 0) + 1))
@@ -128,7 +217,7 @@ export function exportCSV(assets: Asset[], edges: [number, number, EdgeType][] =
   const rel = (id: number, t: EdgeType) => edges.filter(([f, , ty]) => f === id && ty === t).map(([, to]) => to).join(';')
   const lines = [COLUMNS.join(',')]
   assets.forEach(a => lines.push([a.id, a.name, a.domain, a.family, a.kind, a.life, a.value, a.adoption, a.complexity, a.own, a.invest, a.risk, a.validation,
-    a.diff, a.maturity, a.control, a.integ, a.vendor, a.owner, a.blurb, rel(a.id, 'dependency'), rel(a.id, 'integration')].map(esc).join(',')))
+    a.diff, a.maturity, a.control, a.integ, a.vendor, a.owner, a.recommendation ?? '', a.blurb, rel(a.id, 'dependency'), rel(a.id, 'integration')].map(esc).join(',')))
   return lines.join('\r\n') + '\r\n'
 }
 

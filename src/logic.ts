@@ -1,4 +1,5 @@
-import { Asset, EDGES, EdgeType, Risk, Validation } from './data'
+import { Asset, DOMAINS, EDGES, EdgeType, Risk, Validation } from './data'
+import { RULES as R } from './rules'
 
 export type Rec = 'Sustain' | 'Invest' | 'Modernize' | 'Consolidate' | 'Retire' | 'Validate'
 export type Sourcing = 'Build' | 'Buy' | 'Hybrid'
@@ -17,32 +18,32 @@ export interface EAsset extends Asset {
   health: number; dependents: number[]; dependencies: number[]; familySize: number
 }
 
-const RISK_SCORE: Record<Risk, number> = { Low: 1, Medium: 0.7, High: 0.4, Critical: 0.1 }
-const VAL_SCORE: Record<Validation, number> = { Validated: 1, 'Partially Validated': 0.6, Unvalidated: 0.2 }
+const riskScore = (r: Risk) => (r === 'Low' ? R.rLow : r === 'Medium' ? R.rMed : r === 'High' ? R.rHigh : R.rCrit)
+const valScore = (v: Validation) => (v === 'Validated' ? R.vOk : v === 'Partially Validated' ? R.vPart : R.vNone)
 
 /** Recommendation rules (evaluated in order). Returns recommendation plus the rule that fired. */
 function recommend(x: Asset, dup: boolean): [Rec, string] {
   if (x.validation === 'Unvalidated') return ['Validate', 'Insufficient evidence: benefit case is unvalidated, so commit no spend until proven.']
-  if (x.life === 'Sunset' && x.value <= 5) return ['Retire', 'Sunset lifecycle with low strategic value; keeping it only adds risk and run cost.']
-  if (x.value >= 7) {
-    if (x.complexity >= 7) return ['Modernize', 'High strategic value but high complexity: the asset matters too much to leave in its current shape.']
-    if (x.adoption < 60 && (x.life === 'Emerging' || x.life === 'Growth')) return ['Invest', 'High strategic value with adoption still ramping: incremental funding has the highest marginal return.']
+  if (x.life === 'Sunset' && x.value <= R.sunsetMaxValue) return ['Retire', 'Sunset lifecycle with low strategic value; keeping it only adds risk and run cost.']
+  if (x.value >= R.highValue) {
+    if (x.complexity >= R.highComplexity) return ['Modernize', 'High strategic value but high complexity: the asset matters too much to leave in its current shape.']
+    if (x.adoption < R.rampAdoption && (x.life === 'Emerging' || x.life === 'Growth')) return ['Invest', 'High strategic value with adoption still ramping: incremental funding has the highest marginal return.']
     return ['Sustain', 'High strategic value with manageable complexity: protect and operate.']
   }
-  if (x.value <= 4) {
-    if (x.adoption < 30) return ['Retire', 'Low strategic value and low usage: no case for continued funding.']
+  if (x.value <= R.lowValue) {
+    if (x.adoption < R.retireAdoption) return ['Retire', 'Low strategic value and low usage: no case for continued funding.']
     return ['Consolidate', 'Low strategic value but meaningful usage: migrate users into a stronger platform, then retire.']
   }
   if (dup) return ['Consolidate', 'Mid strategic value and overlaps with another asset in the same capability family.']
-  if (x.complexity >= 7) return ['Modernize', 'Mid strategic value but high complexity is constraining change.']
+  if (x.complexity >= R.highComplexity) return ['Modernize', 'Mid strategic value but high complexity is constraining change.']
   return ['Sustain', 'Adequate value and manageable complexity: keep running, review annually.']
 }
 
 /** Weighted build-score: differentiation and control push towards Build; market maturity pushes towards Buy. */
 function sourcing(x: Asset): [Sourcing, number, string] {
-  const s = 0.4 * x.diff + 0.25 * x.control + 0.2 * (10 - x.maturity) + 0.15 * x.integ
+  const s = R.wDiff * x.diff + R.wControl * x.control + R.wImmature * (10 - x.maturity) + R.wIntegration * x.integ
   const sc = Math.round(s * 10) / 10
-  const dec: Sourcing = s >= 6.2 ? 'Build' : s <= 4.2 ? 'Buy' : 'Hybrid'
+  const dec: Sourcing = s >= R.buildAt ? 'Build' : s <= R.buyAt ? 'Buy' : 'Hybrid'
   const why =
     dec === 'Build'
       ? `Differentiation ${x.diff}/10 and control need ${x.control}/10 outweigh market maturity (${x.maturity}/10): keep this logic in-house.` +
@@ -57,7 +58,11 @@ function sourcing(x: Asset): [Sourcing, number, string] {
 export const ASSETS: EAsset[] = []
 
 /** Replace the live portfolio (imported CSV or Supabase rows); pass empty arrays to clear it. Mutates ASSETS and EDGES in place so importers see the update. */
+let lastRaw: Asset[] = [], lastEdges: [number, number, EdgeType][] = []
+/** Recompute every derived field from the last loaded data (used after the rules change). */
+export const recompute = () => loadPortfolio(lastRaw, lastEdges)
 export function loadPortfolio(raw: Asset[], edges: [number, number, EdgeType][]) {
+  lastRaw = raw; lastEdges = edges
   const familyCount = new Map<string, number>()
   raw.forEach(x => familyCount.set(x.family, (familyCount.get(x.family) ?? 0) + 1))
   const ids = new Set(raw.map(x => x.id))
@@ -71,12 +76,17 @@ export function loadPortfolio(raw: Asset[], edges: [number, number, EdgeType][])
   })
   const enriched = raw.map(x => {
     const dup = (familyCount.get(x.family) ?? 1) > 1
-    const [rec, recWhy] = recommend(x, dup)
+    const [r0, w0] = recommend(x, dup)
+    const forced = RECS.includes(x.recommendation as Rec) ? (x.recommendation as Rec) : undefined
+    const rec: Rec = forced ?? r0
+    const recWhy = forced ? `Taken from your data${forced !== r0 ? ` (the scoring rules would suggest ${r0}: ${w0})` : ''}. ${x.blurb}`.trim() : w0
     const [src, srcScore, srcWhy] = sourcing(x)
-    const health = Math.round(100 * (0.3 * (x.value / 10) + 0.25 * ((10 - x.complexity) / 10) + 0.25 * RISK_SCORE[x.risk] + 0.2 * VAL_SCORE[x.validation]))
+    const health = Math.round(100 * (R.hValue * (x.value / 10) + R.hSimple * ((10 - x.complexity) / 10) + R.hRisk * riskScore(x.risk) + R.hValidation * valScore(x.validation)))
     return { ...x, owner: x.owner ?? '', rec, recWhy, sourcing: src, srcScore, srcWhy, health,
       dependents: dependents.get(x.id) ?? [], dependencies: dependencies.get(x.id) ?? [], familySize: familyCount.get(x.family) ?? 1 }
   })
+  DOMAINS.length = 0
+  DOMAINS.push(...new Set(raw.map(x => x.domain)))
   ASSETS.length = 0
   ASSETS.push(...enriched)
 }
@@ -85,21 +95,21 @@ export const byId = (id: number) => ASSETS.find(x => x.id === id)!
 
 // ---------- Indices ----------
 export interface Indices { health: number; modernization: number; rationalization: number; complexity: number; alignment: number }
-export const INDEX_METHOD: Record<keyof Indices, { label: string; formula: string; read: string }> = {
-  health: { label: 'Portfolio Health Score', formula: 'Mean asset health, where asset health = 30% strategic value + 25% simplicity (10 − complexity) + 25% risk posture + 20% validation confidence.', read: '80+ strong · 60–79 watch · <60 intervene' },
-  modernization: { label: 'Modernization Index', formula: '% of strategic assets (value ≥ 7) with complexity ≤ 6, i.e. already in a changeable state.', read: 'Higher = more of the strategic estate is ready to evolve' },
+export const indexMethod = (): Record<keyof Indices, { label: string; formula: string; read: string }> => ({
+  health: { label: 'Portfolio Health Score', formula: `Mean asset health, where asset health = ${Math.round(R.hValue * 100)}% strategic value + ${Math.round(R.hSimple * 100)}% simplicity (10 − complexity) + ${Math.round(R.hRisk * 100)}% risk posture + ${Math.round(R.hValidation * 100)}% validation confidence. Change the weights in the Formulas tab.`, read: '80+ strong · 60–79 watch · <60 intervene' },
+  modernization: { label: 'Modernization Index', formula: `% of strategic assets (value ≥ ${R.highValue}) with complexity ≤ ${R.modernReady}, i.e. already in a changeable state.`, read: 'Higher = more of the strategic estate is ready to evolve' },
   rationalization: { label: 'Rationalization Index', formula: '% of assets whose recommendation is Consolidate or Retire (waste still to remove).', read: 'Lower is better; above 30 signals material duplication' },
   complexity: { label: 'Complexity Index', formula: 'Adoption-weighted mean complexity × 10. Complexity is weighted by how many users it affects.', read: 'Lower is better; above 60 means change is expensive' },
-  alignment: { label: 'Strategic Alignment Index', formula: '% of relative investment sitting in assets with strategic value ≥ 7.', read: 'Higher is better; below 60 means spend is drifting from strategy' }
-}
+  alignment: { label: 'Strategic Alignment Index', formula: `% of investment sitting in assets with strategic value ≥ ${R.highValue}.`, read: 'Higher is better; below 60 means spend is drifting from strategy' }
+})
 export function indices(list: EAsset[]): Indices {
   if (!list.length) return { health: 0, modernization: 0, rationalization: 0, complexity: 0, alignment: 0 }
-  const strategic = list.filter(x => x.value >= 7)
+  const strategic = list.filter(x => x.value >= R.highValue)
   const totAd = list.reduce((s, x) => s + x.adoption, 0) || 1
   const totInv = list.reduce((s, x) => s + x.invest, 0) || 1
   return {
     health: Math.round(list.reduce((s, x) => s + x.health, 0) / list.length),
-    modernization: strategic.length ? Math.round(100 * strategic.filter(x => x.complexity <= 6).length / strategic.length) : 0,
+    modernization: strategic.length ? Math.round(100 * strategic.filter(x => x.complexity <= R.modernReady).length / strategic.length) : 0,
     rationalization: Math.round(100 * list.filter(x => x.rec === 'Consolidate' || x.rec === 'Retire').length / list.length),
     complexity: Math.round(10 * list.reduce((s, x) => s + x.complexity * x.adoption, 0) / totAd),
     alignment: Math.round(100 * strategic.reduce((s, x) => s + x.invest, 0) / totInv)
@@ -150,4 +160,4 @@ export function actions(list: EAsset[]): Action[] {
 }
 
 // ---------- Architecture insights ----------
-export const singlePointsOfFailure = (list: EAsset[]) => list.filter(x => x.dependents.length >= 5).sort((a, b) => b.dependents.length - a.dependents.length)
+export const singlePointsOfFailure = (list: EAsset[]) => list.filter(x => x.dependents.length >= R.spofDependents).sort((a, b) => b.dependents.length - a.dependents.length)

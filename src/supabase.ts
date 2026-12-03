@@ -23,7 +23,7 @@ export async function fetchPortfolio(): Promise<Portfolio | null> {
     assets: a.data.map(r => ({
       id: n(r.id), name: r.name, domain: r.domain, family: r.family, kind: r.kind, life: r.lifecycle, value: n(r.value), adoption: n(r.adoption),
       complexity: n(r.complexity), own: r.ownership, invest: n(r.investment), risk: r.risk, validation: r.validation, diff: n(r.differentiation),
-      maturity: n(r.maturity), control: n(r.control), integ: n(r.integration), vendor: n(r.vendor), blurb: r.description ?? '', owner: r.owner ?? ''
+      maturity: n(r.maturity), control: n(r.control), integ: n(r.integration), vendor: n(r.vendor), blurb: r.description ?? '', owner: r.owner ?? '', recommendation: r.recommendation ?? ''
     })),
     edges: l.data.map(r => [n(r.from_id), n(r.to_id), r.link_type as EdgeType])
   }
@@ -38,7 +38,7 @@ export async function savePortfolio(assets: Asset[], edges: Edge[]) {
   const rows = assets.map(a => ({
     user_id: uid, id: a.id, name: a.name, domain: a.domain, family: a.family, kind: a.kind, lifecycle: a.life, value: a.value, adoption: a.adoption,
     complexity: a.complexity, ownership: a.own, investment: a.invest, risk: a.risk, validation: a.validation, differentiation: a.diff,
-    maturity: a.maturity, control: a.control, integration: a.integ, vendor: a.vendor, owner: a.owner, description: a.blurb
+    maturity: a.maturity, control: a.control, integration: a.integ, vendor: a.vendor, owner: a.owner, recommendation: a.recommendation ?? '', description: a.blurb
   }))
   for (let i = 0; i < rows.length; i += 500) {
     const r = await supabase.from('portfolio_assets').upsert(rows.slice(i, i + 500), { onConflict: 'user_id,id' })

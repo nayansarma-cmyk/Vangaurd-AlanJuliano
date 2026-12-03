@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { DOMAINS, DOMAIN_COLOR, Domain, EdgeType, Lifecycle, Ownership, Risk, Validation } from './data'
-import { ASSETS, EAsset, INDEX_METHOD, Indices, Priority, REC_COLOR, RECS, RISK_COLOR, Rec, SRC_COLOR, Sourcing, actions, byId, indices, overlaps, singlePointsOfFailure } from './logic'
+import { DOMAINS, domainColor, Domain, EdgeType, Lifecycle, Ownership, Risk, Validation } from './data'
+import { ASSETS, EAsset, indexMethod, Indices, Priority, REC_COLOR, RECS, RISK_COLOR, Rec, SRC_COLOR, Sourcing, actions, byId, indices, overlaps, singlePointsOfFailure } from './logic'
+import { RULES } from './rules'
 import { Bar, Bubble, Funnel, Gauge, Network, Pill, Radar, RecLegend, SourcingScatter, Treemap } from './charts'
 
 export interface Filters { domain?: Domain; rec?: Rec; risk?: Risk; own?: Ownership; life?: Lifecycle; val?: Validation }
@@ -107,12 +108,12 @@ function IndexList({ ix }: { ix: Indices }) {
       {items.map(({ k, good }) => (
         <div key={k}>
           <button onClick={() => setSel(sel === k ? null : k)} className="flex w-full items-center justify-between rounded-md px-2 py-1 text-xs hover:bg-white/5">
-            <span className="text-slate-300">{INDEX_METHOD[k].label}</span><span className={`font-semibold ${good(ix[k]) ? 'text-emerald-300' : 'text-amber-300'}`}>{ix[k]}</span>
+            <span className="text-slate-300">{indexMethod()[k].label}</span><span className={`font-semibold ${good(ix[k]) ? 'text-emerald-300' : 'text-amber-300'}`}>{ix[k]}</span>
           </button>
-          {sel === k && <div className="mx-2 mb-1 rounded-md bg-white/5 p-2 text-[11px] leading-relaxed text-slate-400">{INDEX_METHOD[k].formula}<div className="mt-1 text-slate-500">{INDEX_METHOD[k].read}</div></div>}
+          {sel === k && <div className="mx-2 mb-1 rounded-md bg-white/5 p-2 text-[11px] leading-relaxed text-slate-400">{indexMethod()[k].formula}<div className="mt-1 text-slate-500">{indexMethod()[k].read}</div></div>}
         </div>))}
       <button onClick={() => setSel(sel === 'health' ? null : 'health')} className="px-2 text-[11px] text-sky-300 hover:underline">How is health calculated?</button>
-      {sel === 'health' && <div className="mx-2 rounded-md bg-white/5 p-2 text-[11px] leading-relaxed text-slate-400">{INDEX_METHOD.health.formula}<div className="mt-1 text-slate-500">{INDEX_METHOD.health.read}</div></div>}
+      {sel === 'health' && <div className="mx-2 rounded-md bg-white/5 p-2 text-[11px] leading-relaxed text-slate-400">{indexMethod().health.formula}<div className="mt-1 text-slate-500">{indexMethod().health.read}</div></div>}
     </div>
   )
 }
@@ -155,7 +156,7 @@ export function Explorer({ assets, filters, setFilter, open }: PageProps) {
             <tbody>{list.map(a => (
               <tr key={a.id} onClick={() => open(a.id)} className="cursor-pointer border-b border-white/5 hover:bg-white/5">
                 <td className="px-3 py-2"><div className="font-medium text-white">{a.name}</div><div className="text-[11px] text-slate-500">{a.family} · {a.own}</div></td>
-                <td className="px-3 py-2"><span style={{ color: DOMAIN_COLOR[a.domain] }}>{a.domain}</span></td>
+                <td className="px-3 py-2"><span style={{ color: domainColor(a.domain) }}>{a.domain}</span></td>
                 <td className="px-3 py-2">{a.value}/10</td><td className="px-3 py-2">{a.complexity}/10</td>
                 <td className="w-32 px-3 py-2"><div className="text-xs">{a.adoption}%</div><Bar value={a.adoption} /></td>
                 <td className="px-3 py-2"><Pill color={RISK_COLOR[a.risk]}>{a.risk}</Pill></td><td className="px-3 py-2">{a.health}</td>
@@ -171,7 +172,7 @@ export function Explorer({ assets, filters, setFilter, open }: PageProps) {
   )
 }
 const AssetCard = ({ a, open }: { a: EAsset; open: (id: number) => void }) => (
-  <button onClick={() => open(a.id)} className="card p-3 text-left transition hover:border-white/30" style={{ borderTop: `2px solid ${DOMAIN_COLOR[a.domain]}` }}>
+  <button onClick={() => open(a.id)} className="card p-3 text-left transition hover:border-white/30" style={{ borderTop: `2px solid ${domainColor(a.domain)}` }}>
     <div className="flex items-start justify-between gap-2"><div className="text-sm font-semibold text-white">{a.name}</div><Pill color={REC_COLOR[a.rec]}>{a.rec}</Pill></div>
     <div className="mt-1 text-[11px] text-slate-500">{a.domain} · {a.family} · {a.life}</div>
     <p className="mt-2 text-xs text-slate-400">{a.blurb}</p>
@@ -246,20 +247,20 @@ export function Architecture({ assets, open }: PageProps) {
       <Card className="xl:col-span-2" title="Capability Dependency Map" sub="Node size = number of dependents · red ring = single point of failure · hover to trace dependencies · scroll to zoom, drag to pan"
         right={<div className="flex gap-1.5">{(['dependency', 'integration'] as EdgeType[]).map(t => <button key={t} onClick={() => toggle(t)} className={`rounded-full border px-2 py-0.5 text-[11px] capitalize ${types.has(t) ? 'border-sky-400 text-sky-300' : 'border-white/10 text-slate-500'}`}>{t}</button>)}</div>}>
         <Network assets={assets} edgeTypes={types} hover={hover} setHover={setHover} onAsset={open} />
-        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">{DOMAINS.map(d => <span key={d}><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: DOMAIN_COLOR[d] }} />{d}</span>)}<span>— solid: dependency · dashed: integration</span></div>
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">{DOMAINS.map(d => <span key={d}><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: domainColor(d) }} />{d}</span>)}<span>— solid: dependency · dashed: integration</span></div>
       </Card>
       <div className="space-y-4">
         <Card title={h ? h.name : 'Hover a node'} sub={h ? `${h.domain} · ${h.kind}` : 'Details appear here'}>
           {h ? <div className="space-y-2 text-xs"><div>Depends on: <span className="text-slate-300">{h.dependencies.map(d => byId(d).name).join(', ') || 'nothing'}</span></div>
             <div>Depended on by: <span className="text-slate-300">{h.dependents.length} asset(s)</span></div><Pill color={REC_COLOR[h.rec]}>{h.rec}</Pill></div> : <div className="text-xs text-slate-500">Highlights all upstream and downstream relationships.</div>}
         </Card>
-        <Card title="Single Points of Failure" sub="Five or more dependents">
+        <Card title="Single Points of Failure" sub={`${RULES.spofDependents} or more dependents`}>
           {spof.map(a => <button key={a.id} onClick={() => open(a.id)} className="mb-1.5 flex w-full items-center justify-between rounded-md bg-red-500/10 px-2.5 py-1.5 text-left text-xs hover:bg-red-500/20"><span>{a.name}</span><span className="text-red-300">{a.dependents.length} dependents</span></button>)}
           {!spof.length && <div className="text-xs text-slate-500">None in this view.</div>}
           <p className="mt-2 text-[11px] text-slate-500">Action: resilience review and ring-fenced modernization before consolidating around these assets.</p>
         </Card>
         <Card title="Capability Clusters & Duplication">
-          <div className="space-y-1.5 text-xs">{DOMAINS.map(d => { const n = assets.filter(a => a.domain === d); return n.length ? <div key={d} className="flex justify-between"><span style={{ color: DOMAIN_COLOR[d] }}>{d}</span><span className="text-slate-400">{n.length} assets · {n.reduce((s, a) => s + a.dependents.length, 0)} inbound links</span></div> : null })}</div>
+          <div className="space-y-1.5 text-xs">{DOMAINS.map(d => { const n = assets.filter(a => a.domain === d); return n.length ? <div key={d} className="flex justify-between"><span style={{ color: domainColor(d) }}>{d}</span><span className="text-slate-400">{n.length} assets · {n.reduce((s, a) => s + a.dependents.length, 0)} inbound links</span></div> : null })}</div>
           <div className="mt-3 text-[11px] text-amber-300">{ov.length} duplicated famil{ov.length === 1 ? 'y' : 'ies'}: {ov.map(g => g.family).join(', ') || 'none'}</div>
         </Card>
       </div>
@@ -287,8 +288,8 @@ export function BuildBuy({ assets, open }: PageProps) {
         </Card>
         <Card title="Scoring Method" sub="Transparent, adjustable weights">
           <div className="space-y-2 text-xs text-slate-300">
-            <div className="rounded-md bg-white/5 p-2 font-mono text-[11px]">score = 0.40·Differentiation + 0.25·Control + 0.20·(10 − Maturity) + 0.15·Integration</div>
-            <div><span className="text-purple-300">Build</span> ≥ 6.2 · <span className="text-emerald-300">Hybrid</span> 4.3–6.1 · <span className="text-sky-300">Buy</span> ≤ 4.2</div>
+            <div className="rounded-md bg-white/5 p-2 font-mono text-[11px]">score = {RULES.wDiff}·Differentiation + {RULES.wControl}·Control + {RULES.wImmature}·(10 − Maturity) + {RULES.wIntegration}·Integration</div>
+            <div><span className="text-purple-300">Build</span> ≥ {RULES.buildAt} · <span className="text-emerald-300">Hybrid</span> in between · <span className="text-sky-300">Buy</span> ≤ {RULES.buyAt} (change in the Formulas tab)</div>
             <p className="text-slate-400">Vendor dependency is not scored; it is surfaced in the rationale because it is a risk modifier, not a sourcing driver.</p>
             <p className="text-slate-400">Misalignments between today's ownership and the recommended model feed the action queue as sourcing reviews.</p>
           </div>

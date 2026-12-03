@@ -5,7 +5,7 @@ create table if not exists public.portfolio_assets (
   user_id         uuid    not null default auth.uid() references auth.users(id) on delete cascade,
   id              integer not null,
   name            text    not null,
-  domain          text    not null check (domain in ('Experience','Engagement','Knowledge','Operations','Intelligence','Data','Integration','Legacy')),
+  domain          text    not null,
   family          text    not null,
   kind            text    not null default 'Capability',
   lifecycle       text    not null default 'Mature',
@@ -22,6 +22,7 @@ create table if not exists public.portfolio_assets (
   integration     numeric not null default 5,
   vendor          numeric not null default 5,
   owner           text    not null default '',
+  recommendation  text    not null default '',
   description     text    not null default '',
   primary key (user_id, id)
 );
@@ -48,3 +49,6 @@ create policy "own links" on public.portfolio_links
 -- Migration for projects that ran an earlier version of this script (safe to re-run):
 alter table public.portfolio_assets add column if not exists owner text not null default '';
 alter table public.portfolio_assets alter column investment set default 0;
+alter table public.portfolio_assets add column if not exists recommendation text not null default '';
+-- Domains now come from your data (any text), so the old fixed list of eight is removed:
+alter table public.portfolio_assets drop constraint if exists portfolio_assets_domain_check;
