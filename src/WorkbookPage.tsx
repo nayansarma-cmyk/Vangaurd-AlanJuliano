@@ -134,6 +134,11 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
         <input ref={file} type="file" accept=".xlsx,.csv,.txt" className="hidden" onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
       </div>
       {notes.length > 0 && <div className="rounded-lg bg-[#e8f0fe] p-2 text-xs text-[#1967d2]">{notes.join(' ')}</div>}
+      {wb.tables === undefined && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#f9ab00] bg-[#fef7e0] p-3 text-xs text-[#b06000]">
+          <span className="min-w-[240px] flex-1"><b>This workbook was saved by an older version of the app.</b> Excel table references such as [@Column] and named ranges cannot be calculated until you open the original file again.</span>
+          <button onClick={() => file.current?.click()} className="rounded-full bg-[#1a73e8] px-4 py-1 font-medium text-[#fff]">Re-open the file</button>
+        </div>)}
       {comp && comp.unsupported > 0 && (
         <div className="rounded-lg border border-[#f9ab00] bg-[#fef7e0] p-3 text-xs text-[#b06000]">
           <b>{comp.unsupported} formula(s) cannot be recalculated here</b>{comp.functions.length ? <> because they use {comp.functions.join(', ')}</> : null}. They keep the value Excel last calculated, so editing the cells they depend on will <b>not</b> change them or anything built on them.

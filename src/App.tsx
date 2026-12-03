@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ASSETS, REC_COLOR, RISK_COLOR, SRC_COLOR, byId, clearPortfolio, loadPortfolio } from './logic'
 import { domainColor, EDGES } from './data'
 import { Pill, Radar } from './charts'
@@ -53,6 +53,8 @@ export default function App() {
     setWbState(w)
     if (!saveWorkbook(w)) note('This workbook is too large to keep in the browser and will be lost on refresh. Download it as .xlsx to keep your edits.', true)
   }
+  const wbRef = useRef<Workbook | null>(wb)
+  wbRef.current = wb
   const comp = useMemo(() => (wb ? computeWorkbook(wb) : null), [wb])
   const feedPortfolio = useMemo(() => (wb?.portfolio ? importAssets(regionTable(comp, wb.portfolio)) : null), [wb, comp])
   const tcoWb = useMemo(() => {
@@ -86,7 +88,7 @@ export default function App() {
   const loadCloud = async (quiet = false) => {
     try {
       const p = await fetchPortfolio()
-      if (p) { applyRemote(p); note(`Loaded ${p.assets.length} assets from Supabase.`) }
+      if (p) { const was = !!wbRef.current?.portfolio; applyRemote(p); note(`Loaded ${p.assets.length} assets from Supabase.${was ? ' The workbook no longer feeds the Portfolio tabs; choose it again in the Workbook tab to switch back.' : ''}`) }
       else if (!quiet) note('Your Supabase workspace is empty. Import a CSV to populate it.')
     } catch (e) { note(`Could not load from Supabase: ${(e as Error).message}`, true) }
   }
@@ -95,7 +97,8 @@ export default function App() {
     supabase.auth.getSession().then(({ data }) => setUser(data.session?.user.email ?? null))
     const { data: sub } = supabase.auth.onAuthStateChange((ev, s) => {
       setUser(s?.user.email ?? null)
-      if (ev === 'SIGNED_IN' && s) setTimeout(() => loadCloud(true), 0)
+      // Supabase fires SIGNED_IN on every page load and tab focus. Never let that replace data the workbook is feeding.
+      if (ev === 'SIGNED_IN' && s) setTimeout(() => { if (!wbRef.current?.portfolio) loadCloud(true) }, 0)
     })
     return () => sub.subscription.unsubscribe()
   }, [])
@@ -121,7 +124,7 @@ export default function App() {
           <span className="text-[17px] font-medium text-slate-300">Portfolio Decision Intelligence</span>
         </div>
         <span className={`ml-2 hidden rounded-full px-3 py-1 text-xs sm:inline ${ASSETS.length > 0 ? 'bg-[#e6f4ea] text-[#137333]' : 'bg-[#f1f3f4] text-slate-400'}`}>
-          {custom ? `${ASSETS.length} assets loaded` : 'No data loaded'}
+          {wb?.portfolio ? `${ASSETS.length} assets · live from workbook (${wb.portfolio.sheet})` : custom ? `${ASSETS.length} assets · imported (not linked to the workbook)` : 'No data loaded'}
         </span>
         <div className="ml-auto flex items-center gap-2">
           {supabase && <button onClick={() => setCloudDlg(true)} className="rounded-full border border-[#dadce0] px-4 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">{user ? `☁ ${user}` : '☁ Sign in to sync'}</button>}
