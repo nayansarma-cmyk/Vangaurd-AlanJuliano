@@ -146,7 +146,7 @@ export default function App() {
             <span className="ml-auto text-xs text-slate-500">{assets.length}/{ASSETS.length} assets in view</span>
           </div>
           {page === 'workbook' ? <WorkbookPage wb={wb} setWb={setWb} comp={comp} feeds={feeds} notify={note} />
-            : page === 'tco' ? <TcoPage live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tco?.sheet ?? '' } : undefined} goWorkbook={() => setPage('workbook')} />
+            : page === 'tco' ? <TcoPage live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tco?.sheet ?? '', stale: comp?.unsupported } : undefined} goWorkbook={() => setPage('workbook')} />
             : page === 'rules' ? <RulesPage changed={() => setRev(v => v + 1)} />
             : <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} empty={ASSETS.length === 0} onImport={() => setImporting(true)} />}
         </main>

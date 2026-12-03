@@ -12,7 +12,7 @@ const Card = ({ title, sub, children, className = '' }: { title: string; sub: st
   <section className={`card p-4 ${className}`}><h3 className="text-sm font-medium text-white">{title}</h3><p className="mb-3 mt-0.5 text-xs text-slate-400">{sub}</p>{children}</section>
 )
 
-export default function TcoPage({ live, goWorkbook }: { live?: { data: TcoData; sheet: string }; goWorkbook?: () => void }) {
+export default function TcoPage({ live, goWorkbook }: { live?: { data: TcoData; sheet: string; stale?: number }; goWorkbook?: () => void }) {
   const [local, setData] = useState<TcoData>(load)
   const data = live ? live.data : local
   const [dlg, setDlg] = useState(false)
@@ -49,7 +49,7 @@ export default function TcoPage({ live, goWorkbook }: { live?: { data: TcoData; 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {live && <div className="flex flex-1 flex-wrap items-center gap-2 rounded-xl bg-[#e6f4ea] px-4 py-2 text-sm text-[#137333]"><span>● Live from sheet <b>{live.sheet}</b> in the Workbook tab. Edit a value or formula there and this page updates.</span><button onClick={goWorkbook} className="rounded-full border border-[#137333] px-3 py-0.5 text-xs hover:bg-[#ceead6]">Open workbook</button></div>}
+        {live && <div className="flex flex-1 flex-wrap items-center gap-2 rounded-xl bg-[#e6f4ea] px-4 py-2 text-sm text-[#137333]"><span>● Live from sheet <b>{live.sheet}</b> in the Workbook tab. Edit a value or formula there and this page updates.{live.stale ? ` Note: ${live.stale} formula(s) cannot be recalculated and keep Excel's last values.` : ''}</span><button onClick={goWorkbook} className="rounded-full border border-[#137333] px-3 py-0.5 text-xs hover:bg-[#ceead6]">Open workbook</button></div>}
         {!live && <button onClick={() => setDlg(true)} className="rounded-full bg-[#1a73e8] px-5 py-1.5 text-sm font-medium text-[#fff] hover:bg-[#1765cc]">{data.rows.length ? 'Replace TCO data' : 'Import TCO CSV'}</button>}
         {!live && data.rows.length > 0 && <button onClick={clear} className="rounded-full px-3 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">Clear</button>}
         {cat && <button onClick={() => setCat(undefined)} className="rounded-lg border border-[#dadce0] bg-[#e8f0fe] px-2.5 py-1 text-xs text-[#1967d2]">Category: {cat} ✕</button>}

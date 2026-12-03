@@ -5,17 +5,22 @@ import { parseCSV } from './csv'
 export type Val = string | number | boolean | null
 export interface Cell { v: Val; f?: string }
 export interface Sheet { name: string; rows: Cell[][] }
+/** An Excel table (ListObject) and a named range, kept so formulas such as Table[@Column] and Rate can be calculated. */
+export interface TableDef { name: string; sheet: string; top: number; left: number; bottom: number; headerRow: boolean; totalsRow: boolean; cols: string[] }
+export interface NameDef { name: string; ref: string }
 /** A table inside a sheet. Row and column numbers are 1-based, like Excel. bottom 0 = until the first blank row. */
 export interface Region { sheet: string; top: number; left: number; bottom: number }
 export interface Workbook {
   name: string
   sheets: Sheet[]
+  tables?: TableDef[]
+  names?: NameDef[]
   portfolio: Region | null        // table that feeds the Portfolio tabs
   tco: Region | null              // table that feeds the TCO tab
   tcoPeriodHeaders?: string[]     // optional override: cost columns (by header name) that make up the TCO total
   tcoAxis?: 'time' | 'component'
 }
-export interface Computed { sheets: Map<string, Val[][]>; errors: number; unsupported: number }
+export interface Computed { sheets: Map<string, Val[][]>; errors: number; unsupported: number; problems: { sheet: string; cell: string; why: string }[]; functions: string[] }
 
 const STORE = 'pdip.workbook.v1'
 const MAX_ROWS = 5000, MAX_COLS = 200
@@ -42,10 +47,56 @@ export const colName = (c: number): string => { let s = '', n = c + 1; while (n 
 export const addr = (r: number, c: number) => `${colName(c)}${r + 1}`
 
 // ---------------------------------------------------------------- calculation
-/** Evaluates every formula. Unsupported functions keep the value Excel cached in the file. */
+const colIndexOf = (letters: string) => letters.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
+const quoteSheet = (n: string) => (/^[A-Za-z0-9_]+$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`)
+const cellRef = (r1: number, c1: number) => `${colName(c1 - 1)}${r1}`
+
+/** Rewrites Excel table references (Inventory[@Cost], [@[Run licenses]], Inventory[Cost]) into ordinary cell references. */
+export function translateStructured(f: string, sheet: string, row0: number, col0: number, tables: TableDef[]): string {
+  if (!f.includes('[') || !tables.length) return f
+  const re = /([A-Za-z_][\w.]*)?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]/g
+  return f.replace(re, (whole, tname: string | undefined, inner: string) => {
+    if (/^\d+$/.test(inner.trim())) return whole // external workbook index such as [1]Sheet!A1
+    const here = tables.find(t => t.sheet === sheet && row0 + 1 >= t.top && row0 + 1 <= t.bottom && col0 + 1 >= t.left && col0 + 1 < t.left + t.cols.length)
+    const t = tname ? tables.find(x => x.name.toLowerCase() === tname.toLowerCase()) : here
+    if (!t) return whole
+    let content = inner.trim(), thisRow = false
+    if (content.startsWith('@')) { thisRow = true; content = content.slice(1).trim() }
+    const toks = content === '' ? [] : content.split(/,(?![^\[]*\])/).map(x => x.trim())
+    const specs = new Set<string>(), names: string[] = []
+    for (const tok of (thisRow && content && !content.includes(',') ? [content] : toks)) {
+      const clean = tok.replace(/^\[|\]$/g, '').replace(/'([\[\]#'])/g, '$1')
+      if (/^#/.test(clean)) specs.add(clean.toLowerCase()); else if (clean) names.push(clean)
+    }
+    if (specs.has('#this row')) thisRow = true
+    const lookup = (n: string) => t.cols.findIndex(c => c.toLowerCase() === n.toLowerCase())
+    let c1 = 0, c2 = t.cols.length - 1
+    if (names.length) {
+      const range = names[0].split(/\]\s*:\s*\[/)
+      const i1 = lookup(range[0]), i2 = range.length > 1 ? lookup(range[1]) : i1
+      if (i1 < 0 || i2 < 0) return whole
+      c1 = Math.min(i1, i2); c2 = Math.max(i1, i2)
+    }
+    const dataTop = t.top + (t.headerRow ? 1 : 0), dataBottom = t.bottom - (t.totalsRow ? 1 : 0)
+    let r1 = dataTop, r2 = dataBottom
+    if (thisRow) { r1 = r2 = row0 + 1 }
+    else if (specs.has('#headers')) { r1 = r2 = t.top }
+    else if (specs.has('#totals')) { r1 = r2 = t.bottom }
+    else if (specs.has('#all')) { r1 = t.top; r2 = t.bottom }
+    const L = t.left + c1, R = t.left + c2
+    const q = quoteSheet(t.sheet) + '!'
+    return r1 === r2 && L === R ? `${q}${cellRef(r1, L)}` : `${q}${cellRef(r1, L)}:${cellRef(r2, R)}`
+  })
+}
+
+/** Evaluates every formula. Formulas the engine cannot calculate keep the value Excel cached, and are reported. */
 export function computeWorkbook(wb: Workbook): Computed {
   const byName = new Map(wb.sheets.map(s => [s.name, s]))
-  const done = new Map<string, Val>(), busy = new Set<string>()
+  const tables = wb.tables ?? []
+  const names = new Map((wb.names ?? []).map(n => [n.name.toLowerCase(), n.ref]))
+  const done = new Map<string, Val>(), busy = new Set<string>(), translated = new Map<string, string>()
+  const idle: { parse: (f: string, pos: { sheet: string; row: number; col: number }) => unknown }[] = []
+  const problems: Computed['problems'] = [], fns = new Set<string>()
   let errors = 0, unsupported = 0
   const key = (sh: string, r: number, c: number) => `${sh}\u0001${r}\u0001${c}`
   const evalCell = (sh: string, r: number, c: number): Val => {
@@ -58,29 +109,47 @@ export function computeWorkbook(wb: Workbook): Computed {
     busy.add(k)
     let out: Val
     try {
-      const res = parser.parse(cell.f, { sheet: sh, row: r + 1, col: c + 1 })
-      if (res && typeof res === 'object' && 'error' in res) { out = String(res.error); errors++ }
-      else if (Array.isArray(res)) out = (res[0]?.[0] ?? null) as Val
+      let f = translated.get(k)
+      if (f === undefined) { f = translateStructured(cell.f, sh, r, c, tables); translated.set(k, f) }
+      const pos = { sheet: sh, row: r + 1, col: c + 1 }
+      // The engine is not re-entrant and a formula can depend on other formulas, so each nested calculation checks out its own parser.
+      const p = idle.pop() ?? makeParser()
+      let res: unknown
+      try { res = p.parse(f, pos) } finally { idle.push(p) }
+      if (res && typeof res === 'object' && 'error' in res) { out = String((res as { error: unknown }).error); errors++ }
+      else if (Array.isArray(res)) out = ((res as Val[][])[0]?.[0] ?? null) as Val
       else out = (res ?? null) as Val
-    } catch {
+    } catch (e) {
       unsupported++
-      out = cell.v // function not implemented by the engine: keep the value Excel cached
+      const msg = String((e as Error).message ?? e)
+      const fn = msg.match(/Function (\S+) is not implemented/)
+      if (fn) fns.add(fn[1])
+      if (problems.length < 100) problems.push({ sheet: sh, cell: addr(r, c), why: fn ? `uses ${fn[1]}` : msg.slice(0, 80) })
+      out = cell.v // keep the value Excel cached
     }
     busy.delete(k)
     done.set(k, out)
     return out
   }
-  const parser = new FormulaParser({
+  const parseRef = (ref: string, fallback: string) => {
+    const m = ref.match(/^(?:'((?:[^']|'')+)'|([^!']+))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/)
+    if (!m) return undefined
+    const sheet = (m[1] ?? m[2] ?? fallback).replace(/''/g, "'")
+    const from = { row: Number(m[4]), col: colIndexOf(m[3]) }
+    return m[5] ? { sheet, from, to: { row: Number(m[6]), col: colIndexOf(m[5]) } } : { sheet, ...from }
+  }
+  const makeParser = () => new FormulaParser({
     onCell: ({ sheet, row, col }: { sheet: string; row: number; col: number }) => evalCell(sheet, row - 1, col - 1),
     onRange: ({ sheet, from, to }: { sheet: string; from: { row: number; col: number }; to: { row: number; col: number } }) => {
       const out: Val[][] = []
       for (let r = from.row; r <= to.row; r++) { const line: Val[] = []; for (let c = from.col; c <= to.col; c++) line.push(evalCell(sheet, r - 1, c - 1)); out.push(line) }
       return out
-    }
+    },
+    onVariable: (name: string, sheet: string) => { const ref = names.get(String(name).toLowerCase()); return ref ? parseRef(ref, sheet) : null }
   })
   const sheets = new Map<string, Val[][]>()
   wb.sheets.forEach(s => sheets.set(s.name, s.rows.map((row, r) => row.map((_, c) => evalCell(s.name, r, c)))))
-  return { sheets, errors, unsupported }
+  return { sheets, errors, unsupported, problems, functions: [...fns] }
 }
 
 const isBlank = (v: Val | undefined) => v === null || v === undefined || v === ''
@@ -169,7 +238,16 @@ export async function openFile(file: File): Promise<{ wb: Workbook; notes: strin
   const book = new ExcelJS.Workbook()
   await book.xlsx.load(await file.arrayBuffer())
   const sheets: Sheet[] = []
+  const tables: TableDef[] = []
   book.eachSheet(ws => {
+    for (const t of ws.getTables()) {
+      const m = ((Array.isArray(t) ? t[0] : t) as unknown as { model: unknown }).model as { name: string; tableRef: string; headerRow?: boolean; totalsRow?: boolean; columns: { name: string }[] }
+      const mm = m.tableRef.match(/^\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/)
+      if (!mm) continue
+      const top = Number(mm[2]), left = colIndexOf(mm[1])
+      const bottom = mm[4] ? Number(mm[4]) : top + 1 + (m.totalsRow ? 1 : 0)
+      tables.push({ name: m.name, sheet: ws.name, top, left, bottom, headerRow: m.headerRow !== false, totalsRow: !!m.totalsRow, cols: m.columns.map(c => String(c.name)) })
+    }
     const nr = Math.min(ws.rowCount, MAX_ROWS), nc = Math.min(ws.columnCount, MAX_COLS)
     if (ws.rowCount > MAX_ROWS || ws.columnCount > MAX_COLS) notes.push(`Sheet "${ws.name}" was cut to ${MAX_ROWS} rows and ${MAX_COLS} columns.`)
     const rows: Cell[][] = []
@@ -195,13 +273,15 @@ export async function openFile(file: File): Promise<{ wb: Workbook; notes: strin
     sheets.push({ name: ws.name, rows: ensureRect(rows) })
   })
   if (!sheets.length) throw new Error('The workbook has no sheets.')
+  const names: NameDef[] = ((book.definedNames as unknown as { model: { name: string; ranges: string[] }[] }).model ?? []).filter(n => n.ranges?.[0]).map(n => ({ name: n.name, ref: n.ranges[0] }))
   const formulas = sheets.reduce((n, s) => n + s.rows.reduce((m, r) => m + r.filter(c => c.f).length, 0), 0)
   const hiddenNames = new Set<string>()
   book.eachSheet(ws => { if (ws.state !== 'visible') hiddenNames.add(ws.name) })
   notes.push(`Loaded ${sheets.length} sheet(s): ` + sheets.map(s => `${s.name}${hiddenNames.has(s.name) ? ' (hidden)' : ''} ${s.rows.length}×${s.rows[0]?.length ?? 0}`).join(', ') + '.')
-  notes.push(formulas ? `${formulas} formula(s) were kept and will recalculate when you edit.` : 'No formulas found in this workbook.')
+  notes.push(formulas ? `${formulas} formula(s) were found and kept.` : 'No formulas found in this workbook.')
+  if (tables.length) notes.push(`${tables.length} Excel table(s) found: ${tables.map(t => t.name).join(', ')}.`)
   notes.push('Cell formatting, charts and pivot tables are not carried over; values and formulas are.')
-  return { wb: { name: base, sheets, portfolio: null, tco: null }, notes }
+  return { wb: { name: base, sheets, tables, names, portfolio: null, tco: null }, notes }
 }
 
 /** Writes the workbook back to .xlsx with formulas intact (and the latest calculated values cached). */

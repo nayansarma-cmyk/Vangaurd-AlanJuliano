@@ -134,6 +134,11 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
         <input ref={file} type="file" accept=".xlsx,.csv,.txt" className="hidden" onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
       </div>
       {notes.length > 0 && <div className="rounded-lg bg-[#e8f0fe] p-2 text-xs text-[#1967d2]">{notes.join(' ')}</div>}
+      {comp && comp.unsupported > 0 && (
+        <div className="rounded-lg border border-[#f9ab00] bg-[#fef7e0] p-3 text-xs text-[#b06000]">
+          <b>{comp.unsupported} formula(s) cannot be recalculated here</b>{comp.functions.length ? <> because they use {comp.functions.join(', ')}</> : null}. They keep the value Excel last calculated, so editing the cells they depend on will <b>not</b> change them or anything built on them.
+          <div className="mt-1 text-[11px]">First few: {comp.problems.slice(0, 6).map(p => `${p.sheet}!${p.cell} (${p.why})`).join('; ')}{comp.problems.length > 6 ? '…' : ''}. Replace those formulas with supported ones (SUM, IF, SUMIFS, VLOOKUP, INDEX/MATCH and most others work), or type the value directly.</div>
+        </div>)}
 
       <div className="card grid gap-3 p-3 text-xs sm:grid-cols-3">
         <FeedPicker label="Portfolio tabs read from" region={wb.portfolio} onChange={r => setWb({ ...wb, portfolio: r })} wb={wb} comp={comp} />
