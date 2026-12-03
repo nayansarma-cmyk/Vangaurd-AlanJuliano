@@ -118,6 +118,7 @@ export const extraFunctions: Record<string, (...a: Arg[]) => unknown> = {
     return rg.length > 1 && rg[0].length === 1 ? rg[i][0] : rg.length === 1 ? rg[0][i] : rg.flat()[i]
   },
   SUMIFS: (sum, ...pairs) => { const v = flat(sum); return matches(pairs).reduce((s, i) => s + (isNum(v[i]) ? v[i] : 0), 0) },
+  COUNTIF: (r, c) => matches([r, c]).length,
   COUNTIFS: (...pairs) => matches(pairs).length,
   AVERAGEIFS: (avg, ...pairs) => { const v = flat(avg); const n = matches(pairs).map(i => v[i]).filter(isNum); return n.length ? n.reduce((s, x) => s + x, 0) / n.length : fail('#DIV/0!') },
   MAXIFS: (m, ...pairs) => { const v = flat(m); const n = matches(pairs).map(i => v[i]).filter(isNum); return n.length ? Math.max(...n) : 0 },
@@ -125,6 +126,11 @@ export const extraFunctions: Record<string, (...a: Arg[]) => unknown> = {
 }
 
 /** CHOOSE needs the parser context as its first argument. */
-export const extraFunctionsNeedContext: Record<string, (ctx: unknown, ...a: Arg[]) => unknown> = {
+type Ctx = { utils: { extractRefValue: (a: unknown) => { val: unknown; isArray: boolean } } }
+const got = (ctx: Ctx, a: unknown): Arg => { if (a === null || a === undefined) return { value: null }; const r = ctx.utils.extractRefValue(a); return { value: r.val, isArray: r.isArray } }
+export const extraFunctionsNeedContext: Record<string, (ctx: any, ...a: any[]) => unknown> = {
+  // These two receive unresolved references from the engine, so resolve them here.
+  SUMIF: (ctx: Ctx, r, c, sr) => { const range = got(ctx, r), vals = flat(sr === undefined ? range : got(ctx, sr)); return matches([range, got(ctx, c)]).reduce((s, i) => s + (isNum(vals[i]) ? (vals[i] as number) : 0), 0) },
+  AVERAGEIF: (ctx: Ctx, r, c, ar) => { const range = got(ctx, r), vals = flat(ar === undefined ? range : got(ctx, ar)); const n = matches([range, got(ctx, c)]).map(i => vals[i]).filter(isNum); return n.length ? n.reduce((x, y) => x + y, 0) / n.length : fail('#DIV/0!') },
   CHOOSE: (_ctx, idx, ...options) => { const i = num(idx); return i >= 1 && i <= options.length ? val(options[i - 1]) : fail('#VALUE!') }
 }
