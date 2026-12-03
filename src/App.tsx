@@ -10,7 +10,7 @@ import CloudDialog from './CloudDialog'
 import TcoPage from './TcoPage'
 import WorkbookPage, { Feeds } from './WorkbookPage'
 import RulesPage from './RulesPage'
-import { Workbook, computeWorkbook, loadWorkbook, saveWorkbook, sheetTable } from './workbook'
+import { Workbook, computeWorkbook, loadWorkbook, saveWorkbook, regionTable } from './workbook'
 import { TcoData, buildTco, detectMapping, numericColumns } from './tco'
 
 const NAV = [
@@ -54,10 +54,10 @@ export default function App() {
     if (!saveWorkbook(w)) note('This workbook is too large to keep in the browser and will be lost on refresh. Download it as .xlsx to keep your edits.', true)
   }
   const comp = useMemo(() => (wb ? computeWorkbook(wb) : null), [wb])
-  const feedPortfolio = useMemo(() => (wb?.portfolioSheet ? importAssets(sheetTable(comp, wb.portfolioSheet, wb.headerRow)) : null), [wb, comp])
+  const feedPortfolio = useMemo(() => (wb?.portfolio ? importAssets(regionTable(comp, wb.portfolio)) : null), [wb, comp])
   const tcoWb = useMemo(() => {
-    if (!wb?.tcoSheet) return null
-    const t = sheetTable(comp, wb.tcoSheet, wb.headerRow)
+    if (!wb?.tco) return null
+    const t = regionTable(comp, wb.tco)
     if (t.length < 2) return { data: { rows: [], periods: [], currency: '$' } as TcoData, cols: [] as string[], cands: [] as string[] }
     const m = detectMapping(t)
     if (wb.tcoPeriodHeaders) m.periods = wb.tcoPeriodHeaders.map(h => t[0].indexOf(h)).filter(i => i >= 0)
@@ -66,11 +66,11 @@ export default function App() {
   }, [wb, comp])
   const feeds: Feeds = { portfolio: feedPortfolio, tcoRows: tcoWb?.data.rows.length ?? 0, tcoCols: tcoWb?.cols ?? [], tcoCandidates: tcoWb?.cands ?? [] }
   useEffect(() => {
-    if (!wb?.portfolioSheet || !feedPortfolio) return
+    if (!wb?.portfolio || !feedPortfolio) return
     loadPortfolio(feedPortfolio.assets, feedPortfolio.edges)
     setCustom(feedPortfolio.assets.length > 0); setRev(v => v + 1)
   }, [feedPortfolio]) // eslint-disable-line react-hooks/exhaustive-deps
-  const detachWorkbookPortfolio = () => { if (wb?.portfolioSheet) setWb({ ...wb, portfolioSheet: '' }) }
+  const detachWorkbookPortfolio = () => { if (wb?.portfolio) setWb({ ...wb, portfolio: null }) }
   const setFilter = (f: Partial<Filters>) => setFilters(s => ({ ...s, ...f }))
   const assets = useMemo(() => ASSETS.filter(a =>
     (!filters.domain || a.domain === filters.domain) && (!filters.rec || a.rec === filters.rec) && (!filters.risk || a.risk === filters.risk) &&
@@ -146,7 +146,7 @@ export default function App() {
             <span className="ml-auto text-xs text-slate-500">{assets.length}/{ASSETS.length} assets in view</span>
           </div>
           {page === 'workbook' ? <WorkbookPage wb={wb} setWb={setWb} comp={comp} feeds={feeds} notify={note} />
-            : page === 'tco' ? <TcoPage live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tcoSheet } : undefined} goWorkbook={() => setPage('workbook')} />
+            : page === 'tco' ? <TcoPage live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tco?.sheet ?? '' } : undefined} goWorkbook={() => setPage('workbook')} />
             : page === 'rules' ? <RulesPage changed={() => setRev(v => v + 1)} />
             : <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} empty={ASSETS.length === 0} onImport={() => setImporting(true)} />}
         </main>

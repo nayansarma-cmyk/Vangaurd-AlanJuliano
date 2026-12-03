@@ -5,12 +5,13 @@ import { parseCSV } from './csv'
 export type Val = string | number | boolean | null
 export interface Cell { v: Val; f?: string }
 export interface Sheet { name: string; rows: Cell[][] }
+/** A table inside a sheet. Row and column numbers are 1-based, like Excel. bottom 0 = until the first blank row. */
+export interface Region { sheet: string; top: number; left: number; bottom: number }
 export interface Workbook {
   name: string
   sheets: Sheet[]
-  portfolioSheet: string          // sheet that feeds the Portfolio tabs ('' = none)
-  tcoSheet: string                // sheet that feeds the TCO tab ('' = none)
-  headerRow: number               // 1-based row holding the column headers
+  portfolio: Region | null        // table that feeds the Portfolio tabs
+  tco: Region | null              // table that feeds the TCO tab
   tcoPeriodHeaders?: string[]     // optional override: cost columns (by header name) that make up the TCO total
   tcoAxis?: 'time' | 'component'
 }
@@ -20,7 +21,17 @@ const STORE = 'pdip.workbook.v1'
 const MAX_ROWS = 5000, MAX_COLS = 200
 
 export function loadWorkbook(): Workbook | null {
-  try { const s = localStorage.getItem(STORE); return s ? JSON.parse(s) : null } catch { return null }
+  try {
+    const s = localStorage.getItem(STORE)
+    if (!s) return null
+    const w = JSON.parse(s)
+    // workbooks saved by an earlier version used one header row per sheet
+    if (w.portfolio === undefined) {
+      w.portfolio = w.portfolioSheet ? { sheet: w.portfolioSheet, top: w.headerRow ?? 1, left: 1, bottom: 0 } : null
+      w.tco = w.tcoSheet ? { sheet: w.tcoSheet, top: w.headerRow ?? 1, left: 1, bottom: 0 } : null
+    }
+    return w
+  } catch { return null }
 }
 /** Returns false when the browser refuses to store it (for example the file is too large). */
 export function saveWorkbook(wb: Workbook | null): boolean {
@@ -72,11 +83,42 @@ export function computeWorkbook(wb: Workbook): Computed {
   return { sheets, errors, unsupported }
 }
 
-/** Computed values of a sheet as text, starting at the header row. Feeds the portfolio and TCO importers. */
-export function sheetTable(comp: Computed | null, sheet: string, headerRow: number): string[][] {
-  const vals = comp?.sheets.get(sheet)
+const isBlank = (v: Val | undefined) => v === null || v === undefined || v === ''
+const asText = (v: Val | undefined): string => (isBlank(v) ? '' : typeof v === 'number' ? String(Math.round(v * 1e9) / 1e9) : String(v))
+
+/** The computed values of a table as text: header row first. Stops at the first blank row unless a last row is set. */
+export function regionTable(comp: Computed | null, reg: Region | null): string[][] {
+  const vals = comp?.sheets.get(reg?.sheet ?? '')
+  if (!reg || !vals) return []
+  const top = Math.max(0, reg.top - 1), left = Math.max(0, reg.left - 1)
+  const head = vals[top] ?? []
+  let right = head.length
+  while (right > left && isBlank(head[right - 1])) right--
+  if (right <= left) return []
+  let end = reg.bottom > 0 ? Math.min(vals.length, reg.bottom) : top + 1
+  if (reg.bottom <= 0) while (end < vals.length && vals[end].slice(left, right).some(v => !isBlank(v))) end++
+  return vals.slice(top, end).map(r => r.slice(left, right).map(asText))
+}
+
+/** Every table on a sheet: runs of non-blank rows separated by blank rows, each starting at its real header row and first column. */
+export function findTables(vals: Val[][] | undefined): Region[] {
   if (!vals) return []
-  return vals.slice(Math.max(0, headerRow - 1)).map(r => r.map(v => (v === null || v === undefined ? '' : typeof v === 'number' ? String(Math.round(v * 1e9) / 1e9) : String(v))))
+  const out: Region[] = []
+  let r = 0
+  const filled = (row: Val[]) => row.filter(v => !isBlank(v)).length
+  while (r < vals.length) {
+    if (filled(vals[r]) === 0) { r++; continue }
+    let end = r
+    while (end + 1 < vals.length && filled(vals[end + 1]) > 0) end++
+    let h = r
+    while (h < end && filled(vals[h]) < 3) h++ // skip title lines above the header
+    if (end - h >= 1 && filled(vals[h]) >= 2) {
+      const left = vals[h].findIndex(v => !isBlank(v))
+      out.push({ sheet: '', top: h + 1, left: left + 1, bottom: end + 1 })
+    }
+    r = end + 1
+  }
+  return out
 }
 
 // ---------------------------------------------------------------- editing
@@ -121,7 +163,7 @@ export async function openFile(file: File): Promise<{ wb: Workbook; notes: strin
     const table = parseCSV(await file.text())
     const rows = table.map(r => r.map((t): Cell => (/^-?\d+(\.\d+)?$/.test(t.trim()) ? { v: Number(t) } : { v: t === '' ? null : t })))
     notes.push('CSV files cannot carry formulas. Type formulas in the grid, or open an .xlsx file to keep your own.')
-    return { wb: { name: base, sheets: [{ name: base.slice(0, 31) || 'Sheet1', rows: ensureRect(rows) }], portfolioSheet: '', tcoSheet: '', headerRow: 1 }, notes }
+    return { wb: { name: base, sheets: [{ name: base.slice(0, 31) || 'Sheet1', rows: ensureRect(rows) }], portfolio: null, tco: null }, notes }
   }
   const ExcelJS = (await import('exceljs')).default
   const book = new ExcelJS.Workbook()
@@ -154,9 +196,12 @@ export async function openFile(file: File): Promise<{ wb: Workbook; notes: strin
   })
   if (!sheets.length) throw new Error('The workbook has no sheets.')
   const formulas = sheets.reduce((n, s) => n + s.rows.reduce((m, r) => m + r.filter(c => c.f).length, 0), 0)
+  const hiddenNames = new Set<string>()
+  book.eachSheet(ws => { if (ws.state !== 'visible') hiddenNames.add(ws.name) })
+  notes.push(`Loaded ${sheets.length} sheet(s): ` + sheets.map(s => `${s.name}${hiddenNames.has(s.name) ? ' (hidden)' : ''} ${s.rows.length}×${s.rows[0]?.length ?? 0}`).join(', ') + '.')
   notes.push(formulas ? `${formulas} formula(s) were kept and will recalculate when you edit.` : 'No formulas found in this workbook.')
   notes.push('Cell formatting, charts and pivot tables are not carried over; values and formulas are.')
-  return { wb: { name: base, sheets, portfolioSheet: '', tcoSheet: '', headerRow: 1 }, notes }
+  return { wb: { name: base, sheets, portfolio: null, tco: null }, notes }
 }
 
 /** Writes the workbook back to .xlsx with formulas intact (and the latest calculated values cached). */

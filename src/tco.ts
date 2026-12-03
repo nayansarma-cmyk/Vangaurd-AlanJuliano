@@ -18,10 +18,11 @@ export interface Mapping {
 export function parseMoney(s: string): number | null {
   const t = s.trim()
   if (t === '' || /^[-–—]$/.test(t)) return 0
-  const neg = /^\(.*\)$/.test(t) || /^-/.test(t)
-  const digits = t.replace(/[^0-9.,]/g, '')
-  if (!/[0-9]/.test(digits)) return null
-  const n = Number(digits.replace(/,/g, ''))
+  const core = t.replace(/[$€£¥\s]/g, '')
+  // strict: only digits, thousands commas, one decimal point, a leading minus or surrounding brackets. "App 1" and "APP-014" are text.
+  if (!/^\(?-?[\d,]*\.?\d+\)?$/.test(core)) return null
+  const neg = /^\(.*\)$/.test(core) || core.startsWith('-')
+  const n = Number(core.replace(/[^0-9.]/g, ''))
   return Number.isFinite(n) ? (neg ? -n : n) : null
 }
 const isNumeric = (s: string) => parseMoney(s) !== null && /[0-9]/.test(s)

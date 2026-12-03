@@ -1,28 +1,63 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { importAssets, ImportResult } from './csv'
 import { detectMapping } from './tco'
-import { Computed, Val, Workbook, addColumn, addRow, addr, colName, computeWorkbook, exportXlsx, openFile, rawText, setCell, sheetTable } from './workbook'
+import { Computed, Region, Val, Workbook, addColumn, addRow, addr, colName, computeWorkbook, exportXlsx, findTables, openFile, rawText, regionTable, setCell } from './workbook'
 
 const ROW_H = 28, VIEW_H = 520, COL_W = 130
 
 export interface Feeds { portfolio: ImportResult | null; tcoRows: number; tcoCols: string[]; tcoCandidates: string[] }
 
-/** Picks the sheets that look like a portfolio table and a cost table. */
+/** Looks at every table on every sheet and picks the one that looks like a portfolio and the one that looks like a cost table. */
 export function autoFeeds(wb: Workbook): Workbook {
   const comp = computeWorkbook(wb)
-  let portfolio = '', best = 0, tco = ''
+  let portfolio: Region | null = null, bestAssets = 0, tco: Region | null = null, bestCols = 0
   for (const s of wb.sheets) {
-    const t = sheetTable(comp, s.name, 1)
-    const r = importAssets(t)
-    if (r.assets.length > best) { best = r.assets.length; portfolio = s.name }
-    const m = detectMapping(t)
-    if (!tco && t.length > 1 && m.periods.length >= 1 && m.item >= 0) tco = s.name
+    for (const t of findTables(comp.sheets.get(s.name))) {
+      const reg: Region = { sheet: s.name, top: t.top, left: t.left, bottom: 0 }
+      const table = regionTable(comp, reg)
+      const n = importAssets(table).assets.length
+      if (n > bestAssets) { bestAssets = n; portfolio = reg }
+      const m = detectMapping(table)
+      if (table.length > 1 && m.item >= 0 && m.periods.length >= 1 && m.periods.length > bestCols) { bestCols = m.periods.length; tco = reg }
+    }
   }
-  if (portfolio && wb.sheets.some(s => s.name === portfolio)) {
-    const m = detectMapping(sheetTable(comp, portfolio, 1))
-    if (m.periods.length >= 1 && m.item >= 0) tco = portfolio // prefer one sheet that serves both
+  if (portfolio) {
+    const m = detectMapping(regionTable(comp, portfolio))
+    if (m.periods.length >= 1 && m.item >= 0) tco = portfolio // one table that serves both
   }
-  return { ...wb, portfolioSheet: portfolio, tcoSheet: tco }
+  return { ...wb, portfolio, tco }
+}
+
+/** Choose a sheet and a section (table) on it; the numbers below can be adjusted by hand. */
+function FeedPicker({ label, region, onChange, wb, comp }: { label: string; region: Region | null; onChange: (r: Region | null) => void; wb: Workbook; comp: Computed | null }) {
+  const tables = useMemo(() => (region ? findTables(comp?.sheets.get(region.sheet)) : []), [region?.sheet, comp]) // eslint-disable-line react-hooks/exhaustive-deps
+  const heads = (t: Region) => (regionTable(comp, { sheet: region!.sheet, top: t.top, left: t.left, bottom: t.top })[0] ?? []).filter(Boolean).slice(0, 3).join(', ')
+  const cur = tables.findIndex(t => t.top === region?.top && t.left === region?.left)
+  const pickSheet = (name: string) => {
+    if (!name) return onChange(null)
+    const t = findTables(comp?.sheets.get(name))[0]
+    onChange({ sheet: name, top: t?.top ?? 1, left: t?.left ?? 1, bottom: 0 })
+  }
+  const num = 'mt-1 block w-full rounded-lg border border-[#dadce0] px-2 py-1 text-sm text-slate-300'
+  return (
+    <div className="rounded-lg border border-[#e8eaed] p-2">
+      <div className="text-slate-400">{label}</div>
+      <select value={region?.sheet ?? ''} onChange={e => pickSheet(e.target.value)} className="mt-1 block w-full rounded-lg border border-[#dadce0] bg-[#fff] px-2 py-1.5 text-sm text-slate-300">
+        <option value="">(off)</option>{wb.sheets.map(s => <option key={s.name}>{s.name}</option>)}</select>
+      {region && tables.length > 0 && (
+        <select value={cur} onChange={e => { const t = tables[Number(e.target.value)]; if (t) onChange({ sheet: region.sheet, top: t.top, left: t.left, bottom: 0 }) }}
+          className="mt-1 block w-full rounded-lg border border-[#dadce0] bg-[#fff] px-2 py-1.5 text-sm text-slate-300">
+          {cur < 0 && <option value={-1}>Custom range</option>}
+          {tables.map((t, i) => <option key={i} value={i}>Section {i + 1}: rows {t.top}–{t.bottom}, from column {colName(t.left - 1)} ({heads(t)})</option>)}</select>)}
+      {region && (
+        <details className="mt-1"><summary className="cursor-pointer text-[11px] text-slate-500">Adjust range</summary>
+          <div className="mt-1 grid grid-cols-3 gap-2">
+            <label>Header row<input type="number" min={1} value={region.top} onChange={e => onChange({ ...region, top: Math.max(1, Number(e.target.value) || 1) })} className={num} /></label>
+            <label>First column<input value={colName(region.left - 1)} onChange={e => { const v = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); if (v) onChange({ ...region, left: v.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) }) }} className={num} /></label>
+            <label>Last row (0 = auto)<input type="number" min={0} value={region.bottom} onChange={e => onChange({ ...region, bottom: Math.max(0, Number(e.target.value) || 0) })} className={num} /></label>
+          </div></details>)}
+    </div>
+  )
 }
 
 const show = (v: Val): string => (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : typeof v === 'number' ? String(Math.round(v * 1e4) / 1e4) : v)
@@ -83,8 +118,8 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
     else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); setWb(setCell(wb, sheet.name, sel[0], sel[1], '')) }
     else if (k.length === 1 && !e.ctrlKey && !e.metaKey) { setDraft(k); bar.current?.focus(); e.preventDefault() }
   }
-  const hdr = (name: string) => (name === wb.portfolioSheet ? ' · Portfolio' : '') + (name === wb.tcoSheet ? ' · TCO' : '')
-  const headerNames = wb.tcoSheet ? (sheetTable(comp, wb.tcoSheet, wb.headerRow)[0] ?? []) : []
+  const hdr = (name: string) => (name === wb.portfolio?.sheet ? ' · Portfolio' : '') + (name === wb.tco?.sheet ? ' · TCO' : '')
+  const headerNames = regionTable(comp, wb.tco)[0] ?? []
   const selected = wb.tcoPeriodHeaders ?? feeds.tcoCols
 
   return (
@@ -100,14 +135,14 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
       </div>
       {notes.length > 0 && <div className="rounded-lg bg-[#e8f0fe] p-2 text-xs text-[#1967d2]">{notes.join(' ')}</div>}
 
-      <div className="card grid gap-3 p-3 text-xs sm:grid-cols-4">
-        <label className="text-slate-400">Portfolio tabs read from<select value={wb.portfolioSheet} onChange={e => setWb({ ...wb, portfolioSheet: e.target.value })} className="mt-1 block w-full rounded-lg border border-[#dadce0] bg-[#fff] px-2 py-1.5 text-sm text-slate-300"><option value="">(none)</option>{wb.sheets.map(s => <option key={s.name}>{s.name}</option>)}</select></label>
-        <label className="text-slate-400">TCO tab reads from<select value={wb.tcoSheet} onChange={e => setWb({ ...wb, tcoSheet: e.target.value, tcoPeriodHeaders: undefined })} className="mt-1 block w-full rounded-lg border border-[#dadce0] bg-[#fff] px-2 py-1.5 text-sm text-slate-300"><option value="">(none)</option>{wb.sheets.map(s => <option key={s.name}>{s.name}</option>)}</select></label>
-        <label className="text-slate-400">Header row number<input type="number" min={1} value={wb.headerRow} onChange={e => setWb({ ...wb, headerRow: Math.max(1, Number(e.target.value) || 1) })} className="mt-1 block w-full rounded-lg border border-[#dadce0] px-2 py-1.5 text-sm text-slate-300" /></label>
-        <div className="text-slate-400">Live result<div className="mt-1 text-sm text-slate-300">{wb.portfolioSheet ? (feeds.portfolio ? `${feeds.portfolio.assets.length} assets` : '…') : 'portfolio off'} · {wb.tcoSheet ? `${feeds.tcoRows} cost lines` : 'TCO off'}</div></div>
-        {feeds.portfolio && feeds.portfolio.errors.length > 0 && wb.portfolioSheet && <div className="rounded-md bg-[#fce8e6] p-2 text-[#c5221f] sm:col-span-4">{feeds.portfolio.errors.slice(0, 3).join(' ')}{feeds.portfolio.errors.length > 3 ? ` …and ${feeds.portfolio.errors.length - 3} more` : ''}</div>}
-        {wb.tcoSheet && feeds.tcoCandidates.length > 0 && (
-          <div className="sm:col-span-4">
+      <div className="card grid gap-3 p-3 text-xs sm:grid-cols-3">
+        <FeedPicker label="Portfolio tabs read from" region={wb.portfolio} onChange={r => setWb({ ...wb, portfolio: r })} wb={wb} comp={comp} />
+        <FeedPicker label="TCO tab reads from" region={wb.tco} onChange={r => setWb({ ...wb, tco: r, tcoPeriodHeaders: undefined })} wb={wb} comp={comp} />
+        <div className="text-slate-400">Live result<div className="mt-1 text-sm text-slate-300">{wb.portfolio ? (feeds.portfolio ? `${feeds.portfolio.assets.length} assets` : '…') : 'portfolio off'} · {wb.tco ? `${feeds.tcoRows} cost lines` : 'TCO off'}</div>
+          <div className="mt-1 text-[11px] text-slate-500">Every sheet is loaded and editable below. The dashboards read the one table chosen here; pick another section or sheet at any time.</div></div>
+        {feeds.portfolio && feeds.portfolio.errors.length > 0 && wb.portfolio && <div className="rounded-md bg-[#fce8e6] p-2 text-[#c5221f] sm:col-span-3">{feeds.portfolio.errors.slice(0, 3).join(' ')}{feeds.portfolio.errors.length > 3 ? ` …and ${feeds.portfolio.errors.length - 3} more` : ''}</div>}
+        {wb.tco && feeds.tcoCandidates.length > 0 && (
+          <div className="sm:col-span-3">
             <div className="mb-1 text-slate-400">TCO cost columns that are added up (untick anything that is already a total or a saving)
               <select value={wb.tcoAxis ?? 'auto'} onChange={e => setWb({ ...wb, tcoAxis: e.target.value === 'auto' ? undefined : (e.target.value as 'time' | 'component') })} className="ml-2 rounded-md border border-[#dadce0] px-1.5 py-0.5"><option value="auto">axis: auto</option><option value="component">cost components</option><option value="time">years / periods</option></select></div>
             <div className="flex flex-wrap gap-1.5">{feeds.tcoCandidates.map(h => {
@@ -133,7 +168,7 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
             <tbody>
               {start > 0 && <tr style={{ height: start * ROW_H }}><td colSpan={nCols + 1} /></tr>}
               {rows.slice(start, end).map((row, i) => {
-                const r = start + i, isHeader = r === wb.headerRow - 1 && (sheet.name === wb.portfolioSheet || sheet.name === wb.tcoSheet)
+                const r = start + i, isHeader = (sheet.name === wb.portfolio?.sheet && r === wb.portfolio.top - 1) || (sheet.name === wb.tco?.sheet && r === wb.tco.top - 1)
                 return (
                   <tr key={r} style={{ height: ROW_H }}>
                     <td className={`sticky left-0 border border-[#dadce0] text-center text-xs ${r === sel[0] ? 'bg-[#d2e3fc] text-[#1967d2]' : 'bg-[#f1f3f4] text-slate-400'}`}>{r + 1}</td>
