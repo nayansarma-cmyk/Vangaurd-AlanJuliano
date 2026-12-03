@@ -1,5 +1,6 @@
 import FormulaParser from 'fast-formula-parser'
 import { parseCSV } from './csv'
+import { extraFunctions, extraFunctionsNeedContext } from './extraFunctions'
 
 // A small spreadsheet model: sheets of cells, each cell either a value or a formula (with the value Excel last calculated).
 export type Val = string | number | boolean | null
@@ -139,6 +140,8 @@ export function computeWorkbook(wb: Workbook): Computed {
     return m[5] ? { sheet, from, to: { row: Number(m[6]), col: colIndexOf(m[5]) } } : { sheet, ...from }
   }
   const makeParser = () => new FormulaParser({
+    functions: extraFunctions,
+    functionsNeedContext: extraFunctionsNeedContext,
     onCell: ({ sheet, row, col }: { sheet: string; row: number; col: number }) => evalCell(sheet, row - 1, col - 1),
     onRange: ({ sheet, from, to }: { sheet: string; from: { row: number; col: number }; to: { row: number; col: number } }) => {
       const out: Val[][] = []
