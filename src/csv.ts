@@ -136,11 +136,11 @@ export function importAssets(input: string | string[][]): ImportResult {
   const domainCase = new Map<string, string>()
   const evidenceAssumed = colIdx.validation === undefined && colIdx.evidence !== undefined
   const diffFallback = colIdx.differentiation === undefined && colIdx.value !== undefined
-  let auto = 1
+  let auto = 1, blankRows = 0
   body.forEach((r, i) => {
     const line = i + 2, errs: string[] = []
     const name = get(r, 'name')
-    if (!name) errs.push(`Row ${line}: name is empty.`)
+    if (!name) { blankRows++; return } // template rows with formulas but no application
     const rawDomain = get(r, 'domain')
     if (!rawDomain && colIdx.domain !== undefined) dflt('domain')
     const domain0 = rawDomain || 'Unassigned'
@@ -168,7 +168,7 @@ export function importAssets(input: string | string[][]): ImportResult {
     a.kind = en<Kind>(r, 'kind', ['Capability', 'Platform', 'Shared Service'], 'Capability', { sharedservice: 'Shared Service', shared: 'Shared Service' })
     a.life = en<Lifecycle>(r, 'lifecycle', ['Emerging', 'Growth', 'Mature', 'Declining', 'Sunset'], 'Mature',
       { retired: 'Sunset', legacy: 'Sunset', retiring: 'Sunset', unused: 'Sunset', decommissioned: 'Sunset', new: 'Emerging', pilot: 'Emerging', planned: 'Emerging',
-        active: 'Mature', inuse: 'Mature', live: 'Mature', inproduction: 'Mature' })
+        active: 'Mature', inuse: 'Mature', live: 'Mature', inproduction: 'Mature', plannedpilot: 'Emerging', low: 'Declining', lowusage: 'Declining', noobserveduse: 'Sunset', unverified: 'Mature', notinuse: 'Sunset' })
     a.own = en<Ownership>(r, 'ownership', ['Built', 'Purchased', 'Hybrid'], 'Hybrid',
       { internal: 'Built', inhouse: 'Built', build: 'Built', custom: 'Built', owned: 'Built', buy: 'Purchased', bought: 'Purchased', vendor: 'Purchased', external: 'Purchased', cots: 'Purchased',
         saas: 'Purchased', commercial: 'Purchased', thirdparty: 'Purchased', mixed: 'Hybrid' })
@@ -205,6 +205,7 @@ export function importAssets(input: string | string[][]): ImportResult {
   if (evidenceAssumed) res.warnings.push('No validation column found: rows with Scoring Evidence filled in were treated as Validated. Check this assumption.')
   if (diffFallback) res.warnings.push('No differentiation column found: strategic value was used for differentiation in the build-vs-buy score.')
   if (colIdx.investment !== undefined && maxInv === 0) res.warnings.push('Every investment value is 0 or blank, so charts sized by investment will look uniform.')
+  if (blankRows) res.warnings.push(`${blankRows} row(s) with no application name were skipped.`)
   if (defaulted.size) res.warnings.push(`Defaults were used for blank or missing values in: ${[...defaulted.keys()].join(', ')}. Add these columns to your file for accurate recommendations.`)
   const names = new Map<string, number>()
   res.assets.forEach(a => names.set(a.name.toLowerCase(), (names.get(a.name.toLowerCase()) ?? 0) + 1))

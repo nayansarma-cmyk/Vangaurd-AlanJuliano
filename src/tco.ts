@@ -54,6 +54,10 @@ export function detectMapping(table: string[][]): Mapping {
   // 1) Cost components as columns (run licences, hosting, support, build, exit...). Totals and savings columns are left out.
   let periods = candidates.filter(i => costLike.test(head[i]) && !isTotal(head[i]) && !isSaving(head[i]))
   let axis: Axis = 'component'
+  // Rating columns (1-5 scores) can look like costs by name, for example "Internal Support". Drop columns whose values are tiny next to the real cost columns.
+  const colMax = (i: number) => Math.max(0, ...body.map(r => Math.abs(parseMoney(r[i] ?? '') ?? 0)))
+  const biggest = Math.max(0, ...periods.map(colMax))
+  if (biggest >= 1000) periods = periods.filter(i => colMax(i) > 10)
   if (periods.length < 3) {
     // 2) Time periods as columns (FY25, 2026, Year 1...)
     const yearHead = /^(fy|cy|y|yr|year|q)?\s*[-_ ]?((19|20)?\d{2}|\d{1,2})([-/ ]((19|20)?\d{2}))?$/i

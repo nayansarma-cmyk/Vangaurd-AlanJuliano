@@ -130,6 +130,16 @@ type Ctx = { utils: { extractRefValue: (a: unknown) => { val: unknown; isArray: 
 const got = (ctx: Ctx, a: unknown): Arg => { if (a === null || a === undefined) return { value: null }; const r = ctx.utils.extractRefValue(a); return { value: r.val, isArray: r.isArray } }
 export const extraFunctionsNeedContext: Record<string, (ctx: any, ...a: any[]) => unknown> = {
   // These two receive unresolved references from the engine, so resolve them here.
+  INDEX: (ctx: Ctx, r, rowN, colN) => {
+    const g = grid(got(ctx, r)), rows = g.length, cols = g[0]?.length ?? 0
+    const rn = rowN === undefined || rowN === null ? 0 : num(got(ctx, rowN)), cn = colN === undefined || colN === null ? 0 : num(got(ctx, colN))
+    let i = rn, j = cn
+    if (rows === 1 && colN === undefined) { i = 1; j = rn } // one row: the single number picks the column
+    else if (cols === 1 && colN === undefined) { j = 1 }
+    if (i < 0 || j < 0 || i > rows || j > cols) return fail('#REF!')
+    const v = g[(i || 1) - 1][(j || 1) - 1]
+    return v === undefined ? null : v
+  },
   SUMIF: (ctx: Ctx, r, c, sr) => { const range = got(ctx, r), vals = flat(sr === undefined ? range : got(ctx, sr)); return matches([range, got(ctx, c)]).reduce((s, i) => s + (isNum(vals[i]) ? (vals[i] as number) : 0), 0) },
   AVERAGEIF: (ctx: Ctx, r, c, ar) => { const range = got(ctx, r), vals = flat(ar === undefined ? range : got(ctx, ar)); const n = matches([range, got(ctx, c)]).map(i => vals[i]).filter(isNum); return n.length ? n.reduce((x, y) => x + y, 0) / n.length : fail('#DIV/0!') },
   CHOOSE: (_ctx, idx, ...options) => { const i = num(idx); return i >= 1 && i <= options.length ? val(options[i - 1]) : fail('#VALUE!') }
