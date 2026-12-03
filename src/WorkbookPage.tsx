@@ -185,6 +185,7 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
         <FeedPicker label="Portfolio tabs read from" region={wb.portfolio} onChange={r => setWb({ ...wb, portfolio: r })} wb={wb} comp={comp} />
         <FeedPicker label="TCO tab reads from" region={wb.tco} onChange={r => setWb({ ...wb, tco: r, tcoPeriodHeaders: undefined })} wb={wb} comp={comp} />
         <div className="text-slate-400">Live result<div className="mt-1 text-sm text-slate-300">{wb.portfolio ? (feeds.portfolio ? `${feeds.portfolio.assets.length} assets` : '…') : 'portfolio off'} · {wb.tco ? `${feeds.tcoRows} cost lines` : 'TCO off'}</div>
+          {!wb.portfolio && <div className="mt-1 rounded-md bg-[#fef7e0] p-1.5 text-[11px] text-[#b06000]">The Portfolio tabs are empty because no table has an application-name column (for example "Application", "Application name" or "Asset"). Choose the sheet that lists your applications in "Portfolio tabs read from".</div>}
           <div className="mt-1 text-[11px] text-slate-500">Every sheet is loaded and editable below. The dashboards read the one table chosen here; pick another section or sheet at any time.</div></div>
         {feeds.portfolio && feeds.portfolio.errors.length > 0 && wb.portfolio && <div className="rounded-md bg-[#fce8e6] p-2 text-[#c5221f] sm:col-span-3">{feeds.portfolio.errors.slice(0, 3).join(' ')}{feeds.portfolio.errors.length > 3 ? ` …and ${feeds.portfolio.errors.length - 3} more` : ''}</div>}
         {wb.tco && feeds.tcoCandidates.length > 0 && (

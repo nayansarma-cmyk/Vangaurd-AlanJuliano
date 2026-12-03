@@ -23,8 +23,8 @@ export function parseCSV(input: string): string[][] {
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 const ALIASES: Record<string, string[]> = {
   id: ['id', 'assetid'],
-  name: ['name', 'assetname', 'asset', 'applicationorcomponent', 'application', 'component'],
-  domain: ['domain', 'capabilitydomain', 'architecturelayer', 'layer'],
+  name: ['name', 'assetname', 'asset', 'applicationorcomponent', 'application', 'component', 'applicationname', 'appname', 'assetorapplication', 'item', 'system', 'service'],
+  domain: ['domain', 'capabilitydomain', 'architecturelayer', 'layer', 'businessdomain', 'businesscapability', 'category', 'portfolio', 'businessunit', 'function', 'tier', 'platform', 'department'],
   family: ['family', 'capabilityfamily'],
   kind: ['kind', 'type', 'assettype'],
   lifecycle: ['lifecycle', 'lifecyclestatus', 'status', 'usagestatus'],
@@ -80,7 +80,7 @@ export function importAssets(input: string | string[][]): ImportResult {
       if ((al.includes(n) || (k === 'control' && n.includes('controlneed'))) && colIdx[k] === undefined) colIdx[k] = i
     }
   })
-  for (const req of ['name', 'domain']) if (colIdx[req] === undefined) res.errors.push(`Missing required column "${req}" (accepted headers include "Application or component" and "Architecture layer").`)
+  for (const req of ['name']) if (colIdx[req] === undefined) res.errors.push(`Missing required column "${req}" (accepted headers include "Application or component" and "Architecture layer").`)
   if (res.errors.length) return res
   const body = rows.slice(1)
   res.rowCount = body.length
@@ -142,8 +142,9 @@ export function importAssets(input: string | string[][]): ImportResult {
     const name = get(r, 'name')
     if (!name) errs.push(`Row ${line}: name is empty.`)
     const rawDomain = get(r, 'domain')
-    if (!rawDomain) errs.push(`Row ${line}: domain is empty.`)
-    const domain = domainCase.get(rawDomain.toLowerCase()) ?? (domainCase.set(rawDomain.toLowerCase(), rawDomain), rawDomain)
+    if (!rawDomain && colIdx.domain !== undefined) dflt('domain')
+    const domain0 = rawDomain || 'Unassigned'
+    const domain = domainCase.get(domain0.toLowerCase()) ?? (domainCase.set(domain0.toLowerCase(), domain0), domain0)
     let id: number
     const rawId = get(r, 'id')
     if (rawId && /^\d+$/.test(rawId) && Number(rawId) >= 1) {
