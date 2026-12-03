@@ -1,4 +1,4 @@
-import { Asset, DOMAINS, Domain, EDGES, EdgeType, Kind, Lifecycle, Ownership, Risk, Validation, PLACEHOLDER_INVESTMENT } from './data'
+import { Asset, DOMAINS, Domain, EDGES, EdgeType, Kind, Lifecycle, Ownership, Risk, Validation } from './data'
 
 /** RFC-4180-style parser: quotes, escaped quotes, CRLF, BOM; delimiter auto-detected (comma, semicolon or tab). */
 export function parseCSV(input: string): string[][] {
@@ -24,14 +24,14 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 const ALIASES: Record<string, string[]> = {
   id: ['id', 'assetid'], name: ['name', 'assetname', 'asset'], domain: ['domain', 'capabilitydomain'], family: ['family', 'capabilityfamily'],
   kind: ['kind', 'type', 'assettype'], lifecycle: ['lifecycle', 'lifecyclestatus', 'status'], value: ['value', 'strategicvalue'],
-  adoption: ['adoption', 'adoptionlevel', 'adoptionpct'], complexity: ['complexity', 'complexitylevel'], ownership: ['ownership', 'ownershiptype', 'owner'],
+  adoption: ['adoption', 'adoptionlevel', 'adoptionpct'], complexity: ['complexity', 'complexitylevel'], ownership: ['ownership', 'ownershiptype', 'sourcing'], owner: ['owner', 'assetowner', 'accountableowner'],
   investment: ['investment', 'investmentrequired', 'cost', 'spend', 'amount'], risk: ['risk', 'risklevel'], validation: ['validation', 'validationstatus'],
   differentiation: ['differentiation', 'strategicdifferentiation'], maturity: ['maturity', 'marketmaturity'], control: ['control', 'controlrequirement'],
   integration: ['integration', 'integrationcomplexity'], vendor: ['vendor', 'vendordependency'], description: ['description', 'blurb', 'notes', 'summary'],
   dependson: ['dependson', 'dependencies', 'dependency'], integrateswith: ['integrateswith', 'integrations']
 }
 export const COLUMNS = ['id', 'name', 'domain', 'family', 'kind', 'lifecycle', 'value', 'adoption', 'complexity', 'ownership', 'investment', 'risk', 'validation',
-  'differentiation', 'maturity', 'control', 'integration', 'vendor', 'description', 'depends_on', 'integrates_with']
+  'differentiation', 'maturity', 'control', 'integration', 'vendor', 'owner', 'description', 'depends_on', 'integrates_with']
 
 export interface ImportResult { assets: Asset[]; edges: [number, number, EdgeType][]; errors: string[]; warnings: string[]; rowCount: number }
 
@@ -84,7 +84,7 @@ export function importAssets(text: string): ImportResult {
     const a: Asset = {
       id, name, domain: domain ?? 'Legacy', family: get(r, 'family') || name, kind: 'Capability', life: 'Mature',
       value: num(r, 'value', 1, 10, 5, line, errs), adoption: num(r, 'adoption', 0, 100, 50, line, errs), complexity: num(r, 'complexity', 1, 10, 5, line, errs),
-      own: 'Hybrid', invest: num(r, 'investment', 0, 1e12, PLACEHOLDER_INVESTMENT, line, errs), risk: 'Medium', validation: 'Unvalidated',
+      own: 'Hybrid', owner: get(r, 'owner'), invest: num(r, 'investment', 0, 1e12, 0, line, errs), risk: 'Medium', validation: 'Unvalidated',
       diff: num(r, 'differentiation', 1, 10, 5, line, errs), maturity: num(r, 'maturity', 1, 10, 5, line, errs), control: num(r, 'control', 1, 10, 5, line, errs),
       integ: num(r, 'integration', 1, 10, 5, line, errs), vendor: num(r, 'vendor', 1, 10, 5, line, errs), blurb: get(r, 'description')
     }
@@ -128,13 +128,11 @@ export function exportCSV(assets: Asset[], edges: [number, number, EdgeType][] =
   const rel = (id: number, t: EdgeType) => edges.filter(([f, , ty]) => f === id && ty === t).map(([, to]) => to).join(';')
   const lines = [COLUMNS.join(',')]
   assets.forEach(a => lines.push([a.id, a.name, a.domain, a.family, a.kind, a.life, a.value, a.adoption, a.complexity, a.own, a.invest, a.risk, a.validation,
-    a.diff, a.maturity, a.control, a.integ, a.vendor, a.blurb, rel(a.id, 'dependency'), rel(a.id, 'integration')].map(esc).join(',')))
+    a.diff, a.maturity, a.control, a.integ, a.vendor, a.owner, a.blurb, rel(a.id, 'dependency'), rel(a.id, 'integration')].map(esc).join(',')))
   return lines.join('\r\n') + '\r\n'
 }
 
-/** A small blank-ish template: header plus two illustrative rows. */
+/** Header-only template: no sample rows, so nothing invented can end up in your data. */
 export function templateCSV(): string {
-  return COLUMNS.join(',') + '\r\n' +
-    '1,Example Platform,Data,Customer Context,Platform,Growth,9,70,7,Built,100,High,Validated,8,5,8,8,3,"Describe the asset here",2,\r\n' +
-    '2,Example Service,Integration,Integration Fabric,Shared Service,Mature,6,80,4,Purchased,100,Low,Validated,3,8,3,4,6,,,1\r\n'
+  return COLUMNS.join(',') + '\r\n'
 }

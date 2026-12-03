@@ -4,7 +4,7 @@ import { ASSETS, EAsset, INDEX_METHOD, Indices, Priority, REC_COLOR, RECS, RISK_
 import { Bar, Bubble, Funnel, Gauge, Network, Pill, Radar, RecLegend, SourcingScatter, Treemap } from './charts'
 
 export interface Filters { domain?: Domain; rec?: Rec; risk?: Risk; own?: Ownership; life?: Lifecycle; val?: Validation }
-export interface PageProps { assets: EAsset[]; filters: Filters; setFilter: (f: Partial<Filters>) => void; open: (id: number) => void; go: (p: string) => void; demo?: boolean; onImport?: () => void }
+export interface PageProps { assets: EAsset[]; filters: Filters; setFilter: (f: Partial<Filters>) => void; open: (id: number) => void; go: (p: string) => void; empty?: boolean; onImport?: () => void }
 
 const Card = ({ title, sub, children, className = '', right }: { title: string; sub?: string; children: React.ReactNode; className?: string; right?: React.ReactNode }) => (
   <section className={`card p-4 ${className}`}>
@@ -18,7 +18,7 @@ const PriPill = ({ p }: { p: Priority }) => <Pill color={p === 'Critical' ? '#d9
 const Empty = () => <div className="py-10 text-center text-sm text-slate-500">No assets match the current filters.</div>
 
 // =========================== PAGE 1 ===========================
-export function Overview({ assets, filters, setFilter, open, go, demo, onImport }: PageProps) {
+export function Overview({ assets, filters, setFilter, open, go, empty, onImport }: PageProps) {
   const ix = indices(assets), acts = actions(assets)
   const cnt = (r: Rec) => assets.filter(a => a.rec === r).length
   const kpis: { label: string; value: number; rec?: Rec; hint: string }[] = [
@@ -43,14 +43,14 @@ export function Overview({ assets, filters, setFilter, open, go, demo, onImport 
   })()
   return (
     <div className="space-y-4">
-      {demo && (
+      {empty && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#f9ab00] bg-[#fef7e0] p-4 text-sm text-[#b06000]">
           <span className="text-lg">⚠</span>
-          <span className="min-w-[240px] flex-1"><b>You are viewing synthetic demo data.</b> Nothing here reflects your organisation until you import your own portfolio.</span>
+          <span className="min-w-[240px] flex-1"><b>No data loaded.</b> Every figure below shows 0 until you import your portfolio (CSV) or sign in to load it from Supabase.</span>
           <button onClick={onImport} className="rounded-full bg-[#1a73e8] px-5 py-1.5 font-medium text-[#fff] hover:bg-[#1765cc]">Import your CSV</button>
         </div>
       )}
-      <div className="card border-indigo-400/30 bg-gradient-to-r from-indigo-500/15 to-sky-500/10 p-4 text-sm"><span className="label mr-2 text-indigo-300">Headline</span>{assets.length ? headline : 'No assets in scope.'}</div>
+      <div className="card border-indigo-400/30 bg-gradient-to-r from-indigo-500/15 to-sky-500/10 p-4 text-sm"><span className="label mr-2 text-indigo-300">Headline</span>{assets.length ? headline : 'No data loaded: 0 assets, 0 decisions.'}</div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         {kpis.map(k => (
           <button key={k.label} onClick={() => k.rec && setFilter({ rec: filters.rec === k.rec ? undefined : k.rec })}
@@ -323,7 +323,7 @@ export function ActionCenter({ assets, open }: PageProps) {
               <td className="px-3 py-3"><Pill color={RISK_COLOR[a.risk]}>{a.risk}</Pill></td><td className="max-w-sm px-3 py-3 text-xs text-slate-400">{a.outcome}</td></tr>))}</tbody></table>
         {!acts.length && <Empty />}
       </div>
-      <p className="text-[11px] text-slate-500">Priority rule: Critical = Critical risk, or High risk on a strategic (value ≥ 7) asset needing change. High = High risk or value ≥ 8. Otherwise Medium. Owners are indicative roles in this synthetic model.</p>
+      <p className="text-[11px] text-slate-500">Priority rule: Critical = Critical risk, or High risk on a strategic (value ≥ 7) asset needing change. High = High risk or value ≥ 8. Otherwise Medium. Owner comes from the owner column of your data; blank shows as Unassigned.</p>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { Asset, DEMO_ASSETS, DEMO_EDGES, EDGES, EdgeType, DOMAIN_OWNER, Risk, Validation } from './data'
+import { Asset, EDGES, EdgeType, Risk, Validation } from './data'
 
 export type Rec = 'Sustain' | 'Invest' | 'Modernize' | 'Consolidate' | 'Retire' | 'Validate'
 export type Sourcing = 'Build' | 'Buy' | 'Hybrid'
@@ -56,7 +56,7 @@ function sourcing(x: Asset): [Sourcing, number, string] {
 
 export const ASSETS: EAsset[] = []
 
-/** Replace the live portfolio (demo data or an imported CSV). Mutates ASSETS and EDGES in place so importers see the update. */
+/** Replace the live portfolio (imported CSV or Supabase rows); pass empty arrays to clear it. Mutates ASSETS and EDGES in place so importers see the update. */
 export function loadPortfolio(raw: Asset[], edges: [number, number, EdgeType][]) {
   const familyCount = new Map<string, number>()
   raw.forEach(x => familyCount.set(x.family, (familyCount.get(x.family) ?? 0) + 1))
@@ -74,14 +74,13 @@ export function loadPortfolio(raw: Asset[], edges: [number, number, EdgeType][])
     const [rec, recWhy] = recommend(x, dup)
     const [src, srcScore, srcWhy] = sourcing(x)
     const health = Math.round(100 * (0.3 * (x.value / 10) + 0.25 * ((10 - x.complexity) / 10) + 0.25 * RISK_SCORE[x.risk] + 0.2 * VAL_SCORE[x.validation]))
-    return { ...x, rec, recWhy, sourcing: src, srcScore, srcWhy, health,
+    return { ...x, owner: x.owner ?? '', rec, recWhy, sourcing: src, srcScore, srcWhy, health,
       dependents: dependents.get(x.id) ?? [], dependencies: dependencies.get(x.id) ?? [], familySize: familyCount.get(x.family) ?? 1 }
   })
   ASSETS.length = 0
   ASSETS.push(...enriched)
 }
-export function loadDemo() { loadPortfolio(DEMO_ASSETS, DEMO_EDGES) }
-loadDemo()
+export const clearPortfolio = () => loadPortfolio([], [])
 export const byId = (id: number) => ASSETS.find(x => x.id === id)!
 
 // ---------- Indices ----------
@@ -135,16 +134,16 @@ export function actions(list: EAsset[]): Action[] {
   const cons = new Map<string, EAsset[]>()
   list.forEach(x => {
     if (x.rec === 'Consolidate') cons.set(x.family, [...(cons.get(x.family) ?? []), x])
-    else if (x.rec === 'Modernize') out.push({ id: 'm' + x.id, priority: pri([x], x.rec), rec: x.rec, owner: DOMAIN_OWNER[x.domain], risk: x.risk,
+    else if (x.rec === 'Modernize') out.push({ id: 'm' + x.id, priority: pri([x], x.rec), rec: x.rec, owner: x.owner || 'Unassigned', risk: x.risk,
       decision: `Approve modernization of ${x.name}`, outcome: `Reduce complexity from ${x.complexity}/10 and lower change risk on a ${x.value}/10 strategic asset.`, assetIds: [x.id] })
-    else if (x.rec === 'Retire') out.push({ id: 'r' + x.id, priority: pri([x], x.rec), rec: x.rec, owner: DOMAIN_OWNER[x.domain], risk: x.risk,
+    else if (x.rec === 'Retire') out.push({ id: 'r' + x.id, priority: pri([x], x.rec), rec: x.rec, owner: x.owner || 'Unassigned', risk: x.risk,
       decision: `Retire ${x.name}`, outcome: `Remove ${x.risk.toLowerCase()}-risk asset with ${x.adoption}% adoption; ${x.dependents.length} dependent(s) to migrate first.`, assetIds: [x.id] })
-    else if (x.rec === 'Invest') out.push({ id: 'i' + x.id, priority: pri([x], x.rec), rec: x.rec, owner: DOMAIN_OWNER[x.domain], risk: x.risk,
+    else if (x.rec === 'Invest') out.push({ id: 'i' + x.id, priority: pri([x], x.rec), rec: x.rec, owner: x.owner || 'Unassigned', risk: x.risk,
       decision: `Fund scale-up of ${x.name}`, outcome: `Lift adoption from ${x.adoption}% on a ${x.value}/10 strategic asset.`, assetIds: [x.id] })
-    else if (x.rec === 'Validate') out.push({ id: 'v' + x.id, priority: 'Medium', rec: x.rec, owner: DOMAIN_OWNER[x.domain], risk: x.risk,
+    else if (x.rec === 'Validate') out.push({ id: 'v' + x.id, priority: 'Medium', rec: x.rec, owner: x.owner || 'Unassigned', risk: x.risk,
       decision: `Commission evidence review for ${x.name}`, outcome: 'Convert an unvalidated claim into an invest / retire decision within one quarter.', assetIds: [x.id] })
   })
-  cons.forEach((g, family) => out.push({ id: 'c' + family, priority: pri(g, 'Consolidate'), rec: 'Consolidate', owner: DOMAIN_OWNER[g[0].domain], risk: worstRisk(g),
+  cons.forEach((g, family) => out.push({ id: 'c' + family, priority: pri(g, 'Consolidate'), rec: 'Consolidate', owner: [...new Set(g.map(a => a.owner || 'Unassigned'))].join(', '), risk: worstRisk(g),
     decision: `Consolidate ${family} assets (${g.map(a => a.name).join(', ')})`,
     outcome: `Collapse ${g.length} overlapping assets and release $${g.reduce((s, a) => s + a.invest, 0)} of run investment.`, assetIds: g.map(a => a.id) }))
   return out.sort((a, b) => PRI_RANK[a.priority] - PRI_RANK[b.priority] || RISK_RANK[b.risk] - RISK_RANK[a.risk])

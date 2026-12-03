@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ASSETS, REC_COLOR, RISK_COLOR, SRC_COLOR, byId, loadDemo, loadPortfolio } from './logic'
+import { ASSETS, REC_COLOR, RISK_COLOR, SRC_COLOR, byId, clearPortfolio, loadPortfolio } from './logic'
 import { DOMAIN_COLOR, EDGES } from './data'
 import { Pill, Radar } from './charts'
 import { ActionCenter, Architecture, BuildBuy, Explorer, Filters, Overview, PageProps, Rationalization } from './pages'
@@ -26,7 +26,7 @@ let imported = false
 try {
   const saved = localStorage.getItem(STORE)
   if (saved) { const p = JSON.parse(saved); loadPortfolio(p.assets, p.edges); imported = true }
-} catch { /* ignore corrupt storage and fall back to demo data */ }
+} catch { /* ignore corrupt storage and fall back to an empty portfolio */ }
 
 export default function App() {
   const [page, setPage] = useState('overview')
@@ -73,8 +73,8 @@ export default function App() {
     setFilters({}); setOpenId(undefined); setCustom(true); setRev(v => v + 1); setImporting(false); setPage('overview')
     if (user) savePortfolio(r.assets, r.edges).then(() => note('Saved to Supabase.')).catch(e => note(`Imported locally, but saving to Supabase failed: ${e.message}`, true))
   }
-  const resetDemo = () => {
-    loadDemo(); try { localStorage.removeItem(STORE) } catch { /* ignore */ }
+  const clearData = () => {
+    clearPortfolio(); try { localStorage.removeItem(STORE) } catch { /* ignore */ }
     setFilters({}); setOpenId(undefined); setCustom(false); setRev(v => v + 1)
   }
 
@@ -85,12 +85,12 @@ export default function App() {
           <span className="grid grid-cols-2 gap-[2px]">{['#4285f4', '#ea4335', '#fbbc04', '#34a853'].map(c => <i key={c} className="block h-2 w-2 rounded-full" style={{ background: c }} />)}</span>
           <span className="text-[17px] font-medium text-slate-300">Portfolio Decision Intelligence</span>
         </div>
-        <span className={`ml-2 hidden rounded-full px-3 py-1 text-xs sm:inline ${custom ? 'bg-[#e6f4ea] text-[#137333]' : 'bg-[#f1f3f4] text-slate-400'}`}>
-          {custom ? `Imported data · ${ASSETS.length} assets` : 'Demo data (synthetic)'}
+        <span className={`ml-2 hidden rounded-full px-3 py-1 text-xs sm:inline ${ASSETS.length > 0 ? 'bg-[#e6f4ea] text-[#137333]' : 'bg-[#f1f3f4] text-slate-400'}`}>
+          {custom ? `${ASSETS.length} assets loaded` : 'No data loaded'}
         </span>
         <div className="ml-auto flex items-center gap-2">
           {supabase && <button onClick={() => setCloudDlg(true)} className="rounded-full border border-[#dadce0] px-4 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">{user ? `☁ ${user}` : '☁ Sign in to sync'}</button>}
-          {custom && <button onClick={resetDemo} className="rounded-full px-3 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">Reset to demo</button>}
+          {custom && <button onClick={clearData} className="rounded-full px-3 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">Clear data</button>}
           <button onClick={() => setImporting(true)} className="rounded-full bg-[#1a73e8] px-5 py-1.5 text-sm font-medium text-[#fff] shadow-sm hover:bg-[#1765cc]">Import CSV</button>
         </div>
       </header>
@@ -110,7 +110,7 @@ export default function App() {
             {active.length > 0 && <button onClick={() => setFilters({})} className="text-xs text-sky-300 hover:underline">Clear all</button>}
             <span className="ml-auto text-xs text-slate-500">{assets.length}/{ASSETS.length} assets in view</span>
           </div>
-          <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} demo={!custom} onImport={() => setImporting(true)} />
+          <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} empty={ASSETS.length === 0} onImport={() => setImporting(true)} />
         </main>
       </div>
       {openId && byId(openId) && <Detail id={openId} close={() => setOpenId(undefined)} open={setOpenId} />}

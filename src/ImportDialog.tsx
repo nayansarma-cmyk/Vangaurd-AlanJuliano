@@ -57,13 +57,14 @@ export default function ImportDialog({ close, apply }: { close: () => void; appl
 
         <details className="mt-5 text-xs text-slate-400">
           <summary className="cursor-pointer text-slate-300">Column reference</summary>
-          <p className="mt-2"><b>Required:</b> name, domain. Everything else is optional and defaults to a neutral value (scores 5, adoption 50, investment $100, risk Medium, validation Unvalidated).</p>
+          <p className="mt-2"><b>Required:</b> name, domain. Everything else is optional and defaults to a neutral value (scores 5, adoption 50, investment $0, risk Medium, validation Unvalidated).</p>
           <p className="mt-1 font-mono text-[11px] leading-relaxed">{COLUMNS.join(', ')}</p>
           <ul className="mt-2 list-disc space-y-0.5 pl-5">
             <li>domain: Experience, Engagement, Knowledge, Operations, Intelligence, Data, Integration, Legacy</li>
             <li>kind: Capability, Platform, Shared Service · lifecycle: Emerging, Growth, Mature, Declining, Sunset</li>
             <li>ownership: Built, Purchased, Hybrid · risk: Low, Medium, High, Critical · validation: Validated, Partially Validated, Unvalidated</li>
             <li>value, complexity, differentiation, maturity, control, integration, vendor: 1–10 · adoption: 0–100 · investment: dollars</li>
+            <li>owner: accountable person or team (shown in the Leadership Actions queue; blank = Unassigned)</li>
             <li>depends_on / integrates_with: other assets' ids or names, separated by ; (leave id blank to auto-number)</li>
           </ul>
         </details>

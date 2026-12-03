@@ -13,7 +13,7 @@ create table if not exists public.portfolio_assets (
   adoption        numeric not null default 50,
   complexity      numeric not null default 5,
   ownership       text    not null default 'Hybrid',
-  investment      numeric not null default 100,
+  investment      numeric not null default 0,
   risk            text    not null default 'Medium',
   validation      text    not null default 'Unvalidated',
   differentiation numeric not null default 5,
@@ -21,6 +21,7 @@ create table if not exists public.portfolio_assets (
   control         numeric not null default 5,
   integration     numeric not null default 5,
   vendor          numeric not null default 5,
+  owner           text    not null default '',
   description     text    not null default '',
   primary key (user_id, id)
 );
@@ -43,3 +44,7 @@ create policy "own assets" on public.portfolio_assets
 drop policy if exists "own links" on public.portfolio_links;
 create policy "own links" on public.portfolio_links
   for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Migration for projects that ran an earlier version of this script (safe to re-run):
+alter table public.portfolio_assets add column if not exists owner text not null default '';
+alter table public.portfolio_assets alter column investment set default 0;
