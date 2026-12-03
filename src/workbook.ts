@@ -47,6 +47,15 @@ export function saveWorkbook(wb: Workbook | null): boolean {
 export const colName = (c: number): string => { let s = '', n = c + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26) } return s }
 export const addr = (r: number, c: number) => `${colName(c)}${r + 1}`
 
+/** Loads the Excel library. If this tab is running an old build whose file no longer exists on the server, reload once to get the new build. */
+async function loadExcelJS() {
+  try { return (await import('exceljs')).default }
+  catch (e) {
+    if (!sessionStorage.getItem('pdip.reloaded')) { sessionStorage.setItem('pdip.reloaded', '1'); location.reload(); return new Promise<never>(() => {}) }
+    throw new Error('The app was updated while this tab was open. Please hard-refresh the page (Ctrl+Shift+R) and try again.')
+  }
+}
+
 // ---------------------------------------------------------------- calculation
 const colIndexOf = (letters: string) => letters.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
 const quoteSheet = (n: string) => (/^[A-Za-z0-9_]+$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`)
@@ -237,7 +246,7 @@ export async function openFile(file: File): Promise<{ wb: Workbook; notes: strin
     notes.push('CSV files cannot carry formulas. Type formulas in the grid, or open an .xlsx file to keep your own.')
     return { wb: { name: base, sheets: [{ name: base.slice(0, 31) || 'Sheet1', rows: ensureRect(rows) }], portfolio: null, tco: null }, notes }
   }
-  const ExcelJS = (await import('exceljs')).default
+  const ExcelJS = (await loadExcelJS())
   const book = new ExcelJS.Workbook()
   await book.xlsx.load(await file.arrayBuffer())
   const sheets: Sheet[] = []
@@ -289,7 +298,7 @@ export async function openFile(file: File): Promise<{ wb: Workbook; notes: strin
 
 /** Writes the workbook back to .xlsx with formulas intact (and the latest calculated values cached). */
 export async function exportXlsx(wb: Workbook, comp: Computed): Promise<Blob> {
-  const ExcelJS = (await import('exceljs')).default
+  const ExcelJS = (await loadExcelJS())
   const book = new ExcelJS.Workbook()
   wb.sheets.forEach(s => {
     const ws = book.addWorksheet(s.name)
