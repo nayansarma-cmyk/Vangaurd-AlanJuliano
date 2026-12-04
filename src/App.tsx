@@ -13,7 +13,7 @@ import RulesPage from './RulesPage'
 import { Workbook, computeWorkbook, exportXlsx, loadWorkbook, saveWorkbook, setCell as setCellIn } from './workbook'
 import { TcoData } from './tco'
 import { AssetEditor, Change, ChangeBanner, ChecksDialog, FilterBar, ScenariosPage, diffMetrics } from './InsightUi'
-import { Metrics, deriveFeeds, metricsOf, runChecks, saveBlob } from './insightData'
+import { Metrics, deriveFeeds, headlineFigures, metricsOf, runChecks, saveBlob } from './insightData'
 
 const NAV = [
   { id: 'workbook', label: 'Workbook (Excel)', icon: '▤' },
@@ -165,7 +165,7 @@ export default function App() {
           {wb && page !== 'workbook' && page !== 'rules' && page !== 'scenarios' && <FilterBar derived={derived} wb={wb} setWb={setWb} />}
           {change && page !== 'workbook' && <ChangeBanner change={change} dismiss={() => setChange(null)} />}
           {page === 'workbook' ? <WorkbookPage wb={wb} setWb={setWb} comp={comp} feeds={feeds} notify={note} />
-            : page === 'tco' ? <TcoPage live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tco?.sheet ?? '', stale: comp?.unsupported } : undefined} goWorkbook={() => setPage('workbook')}
+            : page === 'tco' ? <TcoPage headline={headlineFigures(comp)} live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tco?.sheet ?? '', stale: comp?.unsupported } : undefined} goWorkbook={() => setPage('workbook')}
               onEdit={wb && tcoWb ? (row, col, text) => setWb(setCellIn(wb, wb.tco!.sheet, row, col, text)) : undefined}
               formulaAt={wb ? (row, col) => !!wb.sheets.find(x => x.name === wb.tco?.sheet)?.rows[row]?.[col]?.f : undefined}
               onDownload={wb && comp ? saveCopy : undefined} />

@@ -122,7 +122,7 @@ export function fmt(n: number, cur = '$', full = false): string {
   const a = Math.abs(n), s = n < 0 ? '-' : ''
   if (full || a < 1000) return `${s}${cur}${Math.round(a).toLocaleString()}`
   const [d, u] = a >= 1e9 ? [1e9, 'B'] : a >= 1e6 ? [1e6, 'M'] : [1e3, 'K']
-  const v = a / d
+  const v = a / d * (1 + 1e-12) // nudge so 4.265M rounds up to 4.27M like Excel
   const t = v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)
   return `${s}${cur}${t.includes('.') ? t.replace(/\.?0+$/, '') : t}${u}` // only trim zeros after a decimal point: 150K must stay 150K
 }

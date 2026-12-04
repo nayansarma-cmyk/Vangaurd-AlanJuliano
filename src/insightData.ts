@@ -146,3 +146,35 @@ export async function saveBlob(blob: Blob, filename: string): Promise<'saved' | 
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); URL.revokeObjectURL(a.href)
   return 'downloaded'
 }
+
+export interface Headline { label: string; value: number | string; cell: string; pct?: boolean }
+const HEADLINES: [RegExp, string, boolean?][] = [
+  [/^(total )?annual run( cost)?(, costed plus estimated)?$/i, 'Annual run cost'],
+  [/^of which costed$/i, 'of which costed'],
+  [/^of which analyst estimate$/i, 'of which analyst estimate'],
+  [/^fy ?2027 build( spend| ask.*)?$/i, 'FY2027 build'],
+  [/^(net|identified) annual opportunity.*$/i, 'Net annual opportunity'],
+  [/^opportunity as share of fy2027 build$/i, 'Opportunity as share of FY2027 build', true],
+  [/^complexity cost exposure$/i, 'Complexity cost exposure'],
+  [/^largest external vendor$/i, 'Largest external vendor'],
+  [/^components in view$/i, 'Components in view'],
+]
+/** Reads labelled headline cells (label with its value to the right or below) from the recalculated workbook. */
+export function headlineFigures(comp: Computed | null): Headline[] {
+  const out = new Map<string, Headline>()
+  if (!comp) return []
+  const col = (i: number) => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s }
+  const ok = (x: unknown): x is number | string => (typeof x === 'number' && isFinite(x)) || (typeof x === 'string' && x.trim() !== '' && !/^#/.test(x))
+  for (const [sheet, rows] of comp.sheets) rows.forEach((row, r) => row.forEach((x, c) => {
+    if (typeof x !== 'string') return
+    const h = HEADLINES.find(p => p[0].test(x.trim()))
+    if (!h || out.has(h[1])) return
+    const right = row[c + 1], below = rows[r + 1]?.[c]
+    const textRight = typeof right === 'string' && ok(right) && !HEADLINES.some(p => p[0].test(right.trim()))
+    const val = typeof right === 'number' ? right : typeof below === 'number' ? below : textRight ? right : undefined
+    if (val === undefined) return
+    const at = val === right ? `${col(c + 1)}${r + 1}` : `${col(c)}${r + 2}`
+    out.set(h[1], { label: h[1], value: val, cell: `${sheet}!${at}`, pct: h[2] })
+  }))
+  return [...out.values()]
+}

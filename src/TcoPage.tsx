@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
 import { parseCSV } from './csv'
+import type { Headline } from './insightData'
 import { Mapping, TcoData, TcoRow, buildTco, detectMapping, fmt, parseMoney, rowTotal } from './tco'
 
+const BASE: { current: { key: string; vals: Record<string, number | string> } | null } = { current: null }  // survives tab switches
 const STORE = 'pdip.tco.v1'
 const PALETTE = ['#1a73e8', '#188038', '#e37400', '#9334e6', '#d93025', '#129eaf', '#e52592', '#7cb342']
 const OTHER = '#9aa0a6'
@@ -13,13 +15,16 @@ const Card = ({ title, sub, children, className = '' }: { title: string; sub: st
 )
 
 type Edit = { onEdit?: (row: number, col: number, text: string) => void; formulaAt?: (row: number, col: number) => boolean }
-export default function TcoPage({ live, goWorkbook, onEdit, formulaAt, onDownload }: { live?: { data: TcoData; sheet: string; stale?: number }; goWorkbook?: () => void; onDownload?: () => void } & Edit) {
+export default function TcoPage({ live, goWorkbook, onEdit, formulaAt, onDownload, headline }: { headline?: Headline[]; live?: { data: TcoData; sheet: string; stale?: number }; goWorkbook?: () => void; onDownload?: () => void } & Edit) {
   const [local, setData] = useState<TcoData>(load)
   const data = live ? live.data : local
   const [dlg, setDlg] = useState(false)
   const [cat, setCat] = useState<string>()
   const [type, setType] = useState<string>()
   const cur = data.currency
+  const hk = (headline ?? []).map(h => h.label + h.cell).join('|')
+  if (headline?.length && (!BASE.current || BASE.current.key !== hk)) BASE.current = { key: hk, vals: Object.fromEntries(headline.map(h => [h.label, h.value])) }
+  const changed = (headline ?? []).filter(h => BASE.current && BASE.current.vals[h.label] !== h.value)
   const hasType = data.rows.some(r => r.type)
   const comp = data.axis === 'component'
 
@@ -91,25 +96,35 @@ export default function TcoPage({ live, goWorkbook, onEdit, formulaAt, onDownloa
             <p className="mt-1"><b>Validated</b> figures are confirmed by Finance, the product owner or the platform owner. <b>Hypothesis</b> and <b>Estimate</b> figures are analyst judgement pending validation, and low-confidence figures are for sizing only. Do not commit funds on them. Shared platforms are included at an assumed Workplace Solutions share.</p>
           </div>
         </div>
+        {headline && headline.length > 0 && (
+          <div className="mt-3 border-t border-slate-200 pt-3">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Live headline figures from your workbook</span>
+              <span className="text-xs text-slate-500">{changed.length ? `${changed.length} changed since you opened the file` : 'nothing changed since you opened the file'}</span>
+            </div>
+            <table className="mt-1 w-full text-xs">
+              <tbody>
+                {headline.map(h => {
+                  const was = BASE.current?.vals[h.label], diff = was !== undefined && was !== h.value
+                  const show = (v: number | string) => typeof v === 'number' ? (h.pct ? `${(v * 100).toFixed(1)}%` : /in view/i.test(h.label) ? String(v) : fmt(v, cur)) : v
+                  return (
+                    <tr key={h.label} className={`border-b border-slate-100 ${diff ? 'bg-[#fef7e0]' : ''}`}>
+                      <td className="py-1 pr-2">{h.label}</td>
+                      <td className="py-1 pr-2 text-right font-medium text-white">{show(h.value)}</td>
+                      <td className="py-1 pr-2 text-right text-slate-500">{diff ? `was ${show(was!)}` : ''}</td>
+                      <td className="py-1 text-slate-500">{h.cell}</td>
+                    </tr>)
+                })}
+              </tbody>
+            </table>
+            <p className="mt-1 text-xs text-slate-500">Read from the labelled cells of your workbook after recalculation, so they follow every edit and filter. Highlighted rows changed since the file was opened.</p>
+          </div>
+        )}
         <details className="mt-3 border-t border-slate-200 pt-3">
           <summary className="cursor-pointer font-medium text-white">Workbook headline figures, key terms and governance</summary>
           <div className="mt-3 grid gap-4 md:grid-cols-2">
             <div>
-              <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Headline measures in the workbook (dollar figures are in the workbook itself)</div>
-              <table className="mt-1 w-full text-xs">
-                <tbody>
-                  {([
-                    ['Opportunity as share of FY2027 build', '20.5%', 'Funding the shift'],
-                    ['Largest external vendor', 'Genesys (36.6% of external vendor run)', 'Vendor Economics'],
-                    ['Applications categorised Invest / Retire', '3 / 1', 'Workplace Efficiency Index'],
-                  ] as const).map(r => (
-                    <tr key={r[0]} className="border-b border-slate-100">
-                      <td className="py-1 pr-2">{r[0]}</td><td className="py-1 pr-2 text-right font-medium text-white">{r[1]}</td><td className="py-1 text-slate-500">{r[2]}</td>
-                    </tr>))}
-                </tbody>
-              </table>
-              <p className="mt-1 text-xs text-slate-500">These are reference values from the workbook as supplied. The cards below show what your current data produces.</p>
-              <div className="mt-3 text-xs font-medium uppercase tracking-wide text-slate-500">Scope</div>
+              <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Scope</div>
               <p className="mt-1">23 components: 9 costed and 14 uncosted. Six data assets are included, and their cost is a subset of the owning component run, so do not add it to application totals. Only the nine costed components are mapped to journeys, and shared platforms are spread pro rata. The two legacy examples are illustrative sample figures.</p>
             </div>
             <div>
