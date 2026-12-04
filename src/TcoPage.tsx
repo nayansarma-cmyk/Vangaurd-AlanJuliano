@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { parseCSV } from './csv'
-import { Mapping, TcoData, TcoRow, buildTco, detectMapping, fmt, rowTotal } from './tco'
+import { Mapping, TcoData, TcoRow, buildTco, detectMapping, fmt, parseMoney, rowTotal } from './tco'
 
 const STORE = 'pdip.tco.v1'
 const PALETTE = ['#1a73e8', '#188038', '#e37400', '#9334e6', '#d93025', '#129eaf', '#e52592', '#7cb342']
@@ -12,7 +12,8 @@ const Card = ({ title, sub, children, className = '' }: { title: string; sub: st
   <section className={`card p-4 ${className}`}><h3 className="text-sm font-medium text-white">{title}</h3><p className="mb-3 mt-0.5 text-xs text-slate-400">{sub}</p>{children}</section>
 )
 
-export default function TcoPage({ live, goWorkbook }: { live?: { data: TcoData; sheet: string; stale?: number }; goWorkbook?: () => void }) {
+type Edit = { onEdit?: (row: number, col: number, text: string) => void; formulaAt?: (row: number, col: number) => boolean }
+export default function TcoPage({ live, goWorkbook, onEdit, formulaAt, onDownload }: { live?: { data: TcoData; sheet: string; stale?: number }; goWorkbook?: () => void; onDownload?: () => void } & Edit) {
   const [local, setData] = useState<TcoData>(load)
   const data = live ? live.data : local
   const [dlg, setDlg] = useState(false)
@@ -135,13 +136,19 @@ export default function TcoPage({ live, goWorkbook }: { live?: { data: TcoData; 
           </Card>)}
       </div>
 
-      <Card title="All cost lines" sub="The detail behind every number above. Totals match your imported file.">
+      <Card title="All cost lines" sub={live && onEdit ? 'Click any amount to change it. Every number on this page, the other dashboard tabs and the Workbook tab updates straight away.' : 'The detail behind every number above. Totals match your imported file.'}>
+        {live && onEdit && (
+          <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-slate-400">
+            <span><span className="rounded bg-[#e8f0fe] px-1.5 py-0.5 text-[#1967d2]">blue</span> = typed value, edit freely</span>
+            <span><span className="rounded bg-[#fef7e0] px-1.5 py-0.5 text-[#b06000]">amber</span> = formula in the workbook; typing a number replaces the formula</span>
+            {onDownload && <button onClick={onDownload} className="ml-auto rounded-full border border-[#1a73e8] px-3 py-1 font-medium text-[#1a73e8] hover:bg-[#e8f0fe]">Download updated Excel (.xlsx)</button>}
+          </div>)}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="label border-b border-white/10"><tr><th className="py-2 text-left">Item</th><th className="text-left">Category</th>{hasType && <th className="text-left">Type</th>}
               {data.periods.map(p => <th key={p} className="px-2 text-right">{p}</th>)}<th className="px-2 text-right">Total</th></tr></thead>
             <tbody>
-              {rows.map((r, i) => <TableRow key={i} r={r} periods={data.periods} cur={cur} hasType={hasType} />)}
+              {rows.map((r, i) => <TableRow key={i} r={r} periods={data.periods} cur={cur} hasType={hasType} edit={live ? { onEdit, formulaAt } : {}} />)}
               <tr className="border-t-2 border-white/20 font-medium">
                 <td className="py-2" colSpan={hasType ? 3 : 2}>Total</td>
                 {data.periods.map((p, i) => <td key={p} className="px-2 text-right">{fmt(agg.perPeriod[i] ?? 0, cur, true)}</td>)}
@@ -157,9 +164,29 @@ export default function TcoPage({ live, goWorkbook }: { live?: { data: TcoData; 
 }
 
 const Empty = () => <div className="py-8 text-center text-sm text-slate-500">No data yet.</div>
-const TableRow = ({ r, periods, cur, hasType }: { r: TcoRow; periods: string[]; cur: string; hasType: boolean }) => (
+/** An amount that can be typed over. It shows the full number, and writes the change to the workbook cell it came from. */
+function AmountCell({ value, cur, at, edit }: { value: number; cur: string; at?: { row: number; col: number }; edit: Edit }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  if (!at || !edit.onEdit) return <td className="px-2 text-right">{fmt(value, cur, true)}</td>
+  const isF = !!edit.formulaAt?.(at.row, at.col)
+  const commit = () => {
+    if (draft === null) return
+    const n = parseMoney(draft)
+    if (n !== null && n !== value) edit.onEdit!(at.row, at.col, String(n))
+    setDraft(null)
+  }
+  return (
+    <td className="px-1 text-right">
+      <input value={draft ?? fmt(value, cur, true)} title={isF ? 'This amount is a formula in the workbook. Typing a number replaces it.' : 'Click to edit'}
+        onFocus={e => { setDraft(String(Math.round(value * 100) / 100)); e.target.select() }} onChange={e => setDraft(e.target.value)} onBlur={commit}
+        onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setDraft(null); (e.target as HTMLInputElement).blur() } }}
+        className={`w-28 rounded border px-1.5 py-0.5 text-right ${isF ? 'border-[#f9ab00] bg-[#fef7e0] text-[#b06000]' : 'border-[#d2e3fc] bg-[#e8f0fe] text-[#1967d2]'} focus:border-[#1a73e8] focus:outline-none`} />
+    </td>
+  )
+}
+const TableRow = ({ r, periods, cur, hasType, edit }: { r: TcoRow; periods: string[]; cur: string; hasType: boolean; edit: Edit }) => (
   <tr className="border-b border-white/5 hover:bg-white/5"><td className="py-1.5">{r.item}</td><td className="text-slate-400">{r.category}</td>{hasType && <td className="text-slate-400">{r.type}</td>}
-    {periods.map(p => <td key={p} className="px-2 text-right">{fmt(r.costs[p] ?? 0, cur, true)}</td>)}<td className="px-2 text-right font-medium">{fmt(rowTotal(r), cur, true)}</td></tr>
+    {periods.map(p => <AmountCell key={p} value={r.costs[p] ?? 0} cur={cur} at={r.src?.[p]} edit={edit} />)}<td className="px-2 text-right font-medium">{fmt(rowTotal(r), cur, true)}</td></tr>
 )
 
 function StackedBars({ data, rows, cats, colorOf, cur }: { data: TcoData; rows: TcoRow[]; cats: string[]; colorOf: (c: string) => string; cur: string }) {

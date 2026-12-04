@@ -15,10 +15,11 @@ export function autoFeeds(wb: Workbook): Workbook {
     for (const t of findTables(comp.sheets.get(s.name))) {
       const reg: Region = { sheet: s.name, top: t.top, left: t.left, bottom: 0 }
       const table = regionTable(comp, reg)
-      const n = importAssets(table).assets.length
-      if (n > bestAssets) { bestAssets = n; portfolio = reg }
+      // the table with the most applications wins; on a tie the wider (more detailed) table does, so a summary sheet never beats the source data
+      const width = table[0]?.length ?? 0, n = importAssets(table).assets.length * 1000 + width
+      if (n >= 1000 && n > bestAssets) { bestAssets = n; portfolio = reg }
       const m = detectMapping(table)
-      if (table.length > 1 && m.item >= 0 && m.periods.length >= 1 && m.periods.length > bestCols) { bestCols = m.periods.length; tco = reg }
+      if (table.length > 1 && m.item >= 0 && m.periods.length >= 1 && m.periods.length * 1000 + width > bestCols) { bestCols = m.periods.length * 1000 + width; tco = reg }
     }
   }
   if (portfolio) {

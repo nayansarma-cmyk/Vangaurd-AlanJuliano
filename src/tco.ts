@@ -1,6 +1,6 @@
 // TCO (total cost of ownership) model: rows of cost items with an amount per column.
 // The columns are either time periods (FY25, FY26...) or cost components (run licences, hosting, build...).
-export interface TcoRow { item: string; category: string; type: string; costs: Record<string, number> }
+export interface TcoRow { item: string; category: string; type: string; costs: Record<string, number>; src?: Record<string, { row: number; col: number }> /* workbook cell behind each amount (0-based), when it can be edited */ }
 export type Axis = 'time' | 'component'
 export interface TcoData { rows: TcoRow[]; periods: string[]; currency: string; axis?: Axis }
 
@@ -71,7 +71,8 @@ export function detectMapping(table: string[][]): Mapping {
   return { format: long ? 'long' : 'wide', axis: long ? 'time' : axis, item, category, type, periods, periodCol, amountCol, currency }
 }
 
-export function buildTco(table: string[][], m: Mapping): { data: TcoData; warnings: string[] } {
+/** origin = where the table's header sits in the sheet (0-based), so each amount can be traced back to its workbook cell. */
+export function buildTco(table: string[][], m: Mapping, origin?: { top: number; left: number }): { data: TcoData; warnings: string[] } {
   const body = table.slice(1), head = table[0] ?? []
   const warnings: string[] = []
   const cell = (r: string[], c: number) => (c >= 0 ? (r[c] ?? '').trim() : '')
@@ -85,7 +86,9 @@ export function buildTco(table: string[][], m: Mapping): { data: TcoData; warnin
     if (isTotalRow(item)) { skippedTotals++; return }
     const category = cell(r, m.category) || 'Uncategorised', type = cell(r, m.type)
     const key = [item, category, type].join('|')
-    const row = rows.get(key) ?? { item, category, type, costs: {} }
+    const existing = rows.get(key)
+    const row = existing ?? { item, category, type, costs: {} }
+    if (existing) row.src = undefined // lines that were merged from several rows cannot be edited in one place
     const put = (period: string, raw: string) => {
       const v = parseMoney(raw)
       if (v === null) { bad++; return }
@@ -94,10 +97,12 @@ export function buildTco(table: string[][], m: Mapping): { data: TcoData; warnin
     }
     if (m.format === 'wide') {
       const seen = new Map<string, number>()
+      if (!existing && origin) row.src = {}
       m.periods.forEach(c => {
         let p = head[c]?.trim() || `Column ${c + 1}`
         const n = (seen.get(p) ?? 0) + 1; seen.set(p, n); if (n > 1) p = `${p} (${n})`
         put(p, r[c] ?? '')
+        if (row.src && origin) row.src[p] = { row: origin.top + 1 + i, col: origin.left + c }
       })
     } else put(cell(r, m.periodCol) || 'Total', cell(r, m.amountCol))
     rows.set(key, row)

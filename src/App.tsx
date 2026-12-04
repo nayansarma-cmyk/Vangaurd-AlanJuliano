@@ -10,7 +10,7 @@ import CloudDialog from './CloudDialog'
 import TcoPage from './TcoPage'
 import WorkbookPage, { Feeds } from './WorkbookPage'
 import RulesPage from './RulesPage'
-import { Workbook, computeWorkbook, loadWorkbook, saveWorkbook, regionTable } from './workbook'
+import { Workbook, computeWorkbook, exportXlsx, loadWorkbook, saveWorkbook, regionTable, setCell } from './workbook'
 import { TcoData, buildTco, detectMapping, numericColumns } from './tco'
 
 const NAV = [
@@ -64,7 +64,7 @@ export default function App() {
     const m = detectMapping(t)
     if (wb.tcoPeriodHeaders) m.periods = wb.tcoPeriodHeaders.map(h => t[0].indexOf(h)).filter(i => i >= 0)
     if (wb.tcoAxis) m.axis = wb.tcoAxis
-    return { data: buildTco(t, m).data, cols: m.periods.map(i => t[0][i]), cands: numericColumns(t, m).map(i => t[0][i]) }
+    return { data: buildTco(t, m, { top: wb.tco.top - 1, left: wb.tco.left - 1 }).data, cols: m.periods.map(i => t[0][i]), cands: numericColumns(t, m).map(i => t[0][i]) }
   }, [wb, comp])
   const feeds: Feeds = { portfolio: feedPortfolio, tcoRows: tcoWb?.data.rows.length ?? 0, tcoCols: tcoWb?.cols ?? [], tcoCandidates: tcoWb?.cands ?? [] }
   useEffect(() => {
@@ -149,7 +149,10 @@ export default function App() {
             <span className="ml-auto text-xs text-slate-500">{assets.length}/{ASSETS.length} assets in view</span>
           </div>
           {page === 'workbook' ? <WorkbookPage wb={wb} setWb={setWb} comp={comp} feeds={feeds} notify={note} />
-            : page === 'tco' ? <TcoPage live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tco?.sheet ?? '', stale: comp?.unsupported } : undefined} goWorkbook={() => setPage('workbook')} />
+            : page === 'tco' ? <TcoPage live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tco?.sheet ?? '', stale: comp?.unsupported } : undefined} goWorkbook={() => setPage('workbook')}
+              onEdit={wb && tcoWb ? (row, col, text) => setWb(setCell(wb, wb.tco!.sheet, row, col, text)) : undefined}
+              formulaAt={wb ? (row, col) => !!wb.sheets.find(x => x.name === wb.tco?.sheet)?.rows[row]?.[col]?.f : undefined}
+              onDownload={wb && comp ? async () => { const blob = await exportXlsx(wb, comp); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${wb.name || 'workbook'}.xlsx`; a.click(); URL.revokeObjectURL(a.href) } : undefined} />
             : page === 'rules' ? <RulesPage changed={() => setRev(v => v + 1)} />
             : <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} empty={ASSETS.length === 0} onImport={() => setImporting(true)} />}
         </main>
