@@ -3,3 +3,6 @@ declare module 'fast-formula-parser' {
   export const FormulaError: any
   export default FormulaParser
 }
+declare module 'fast-formula-parser/formulas/operators' {
+  export const Infix: any
+}
