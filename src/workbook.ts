@@ -120,7 +120,7 @@ export function computeWorkbook(wb: Workbook): Computed {
     let out: Val
     try {
       let f = translated.get(k)
-      if (f === undefined) { f = translateStructured(cell.f, sh, r, c, tables); translated.set(k, f) }
+      if (f === undefined) { f = translateStructured(cell.f, sh, r, c, tables).replace(/(^|[(,=+*\/&<>^-])\s*--(?=[A-Za-z(\[$'])/g, '$11*'); translated.set(k, f) } // --x turns TRUE/FALSE into 1/0, which this engine does not do by itself
       const pos = { sheet: sh, row: r + 1, col: c + 1 }
       // The engine is not re-entrant and a formula can depend on other formulas, so each nested calculation checks out its own parser.
       const p = idle.pop() ?? makeParser()

@@ -56,6 +56,24 @@ export default function TcoPage({ live, goWorkbook }: { live?: { data: TcoData; 
         {type && <button onClick={() => setType(undefined)} className="rounded-lg border border-[#dadce0] bg-[#e8f0fe] px-2.5 py-1 text-xs text-[#1967d2]">Type: {type} ✕</button>}
       </div>
 
+      <details open className="card p-4 text-sm text-slate-300">
+        <summary className="cursor-pointer text-base font-medium text-white">About this page: what it does and how the spreadsheet fits in</summary>
+        <div className="mt-3 grid gap-4 md:grid-cols-3">
+          <div>
+            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">What it does</div>
+            <p className="mt-1">Turns a detailed total-cost-of-ownership (TCO) model into a short view for decisions: total cost, where the money goes ({data.axis === 'component' ? 'by cost component, such as licences, hosting, support and build' : 'by year or period'}), which items cost the most, and how the parts add up.</p>
+          </div>
+          <div>
+            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">How the spreadsheet fits in</div>
+            <p className="mt-1">The spreadsheet stays the source of truth. The Workbook tab holds your file with its formulas. This page reads one table from it, the one chosen under "TCO tab reads from", and never changes the file. Summary or dashboard sheets inside the spreadsheet are not read by this page. They are recalculated in the Workbook tab, and this page is rebuilt from the underlying table.</p>
+          </div>
+          <div>
+            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Keeping it current</div>
+            <p className="mt-1">Edit a value or formula in the Workbook tab and the numbers here update at once. {live ? <>Right now it reads sheet <b>{live.sheet}</b>.</> : 'Open a workbook, or import a CSV, to see your own figures.'} Costs are totalled from the cost columns that are ticked on the Workbook tab. Savings, totals and rating columns are left out so nothing is counted twice.</p>
+          </div>
+        </div>
+      </details>
+
       {!data.rows.length && !live && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#f9ab00] bg-[#fef7e0] p-4 text-sm text-[#b06000]">
           <span className="min-w-[240px] flex-1"><b>No TCO data loaded.</b> Everything below shows 0. Export your TCO model's cost table to CSV (one row per cost item, one column per year) and import it. You will see a total to check against your model before anything is saved.</span>
