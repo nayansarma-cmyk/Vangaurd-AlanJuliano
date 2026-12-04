@@ -61,18 +61,76 @@ export default function TcoPage({ live, goWorkbook, onEdit, formulaAt, onDownloa
         <summary className="cursor-pointer text-base font-medium text-white">About this page: what it does and how the spreadsheet fits in</summary>
         <div className="mt-3 grid gap-4 md:grid-cols-3">
           <div>
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">What it does</div>
-            <p className="mt-1">Turns a detailed total-cost-of-ownership (TCO) model into a short view for decisions: total cost, where the money goes ({data.axis === 'component' ? 'by cost component, such as licences, hosting, support and build' : 'by year or period'}), which items cost the most, and how the parts add up.</p>
+            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">What the workbook does</div>
+            <p className="mt-1">A technology portfolio economics and decision-support model for the Vanguard Workplace Solutions Agent Experience ecosystem. It turns an application inventory into a view of where run and build money goes, what is duplicated or unused, and what could be released to fund innovation. Costs are undiscounted and exclude depreciation and internal labour not charged to a component.</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li><b>Where is the money going?</b> Run and FY2027 build by application, capability, vendor and journey.</li>
+              <li><b>What can be retired or consolidated?</b> Retirement candidates, redundancy and replacement economics.</li>
+              <li><b>Build, buy or hybrid?</b> Suitability Index and decision rules by capability.</li>
+              <li><b>How much can fund the shift?</b> Evidence-tiered opportunity against the FY2027 build.</li>
+              <li><b>Where does complexity cost us?</b> Complexity score and cost exposure per application.</li>
+            </ul>
           </div>
           <div>
             <div className="text-xs font-medium uppercase tracking-wide text-slate-500">How the spreadsheet fits in</div>
-            <p className="mt-1">The spreadsheet stays the source of truth. The Workbook tab holds your file with its formulas. This page reads one table from it, the one chosen under "TCO tab reads from", and never changes the file. Summary or dashboard sheets inside the spreadsheet are not read by this page. They are recalculated in the Workbook tab, and this page is rebuilt from the underlying table.</p>
+            <p className="mt-1">The Workbook tab holds your Excel file with its formulas. This page reads the cost table you chose under "TCO tab reads from". Edit a number here, or on the Workbook tab, and the workbook recalculates. The totals, the other tabs and the Dashboard filters update from the same cells. {live ? <>Right now it reads sheet <b>{live.sheet}</b>.</> : 'Open a workbook, or import a CSV, to see your own figures.'}</p>
+            <p className="mt-2">Your file on disk is not overwritten. Use "Save a copy (.xlsx)" to write the changes to a new file. Blue cells in the workbook are inputs and assumptions, and black cells are formulas. Change blue cells only.</p>
+            <div className="mt-2 text-xs font-medium uppercase tracking-wide text-slate-500">Where to look in the workbook</div>
+            <p className="mt-1">Inputs are held on <b>Applications</b> (all application inputs), <b>Data assets</b>, <b>Cost estimates</b> and <b>Desktop options</b>. Start with the Executive Decision Dashboard and Funding the shift, then drill into the tab that matches your question.</p>
           </div>
           <div>
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Keeping it current</div>
-            <p className="mt-1">Edit a value or formula in the Workbook tab and the numbers here update at once. {live ? <>Right now it reads sheet <b>{live.sheet}</b>.</> : 'Open a workbook, or import a CSV, to see your own figures.'} Costs are totalled from the cost columns that are ticked on the Workbook tab. Savings, totals and rating columns are left out so nothing is counted twice.</p>
+            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">How the numbers are built</div>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              <li><b>Run cost</b> = run licences + run hosting + run support. It is shown only when all three are entered. Estimated components use allocated base run from Cost estimates until costed.</li>
+              <li><b>Build cost</b> = funded build + proposed build, FY2027 only. Build for uncosted components is not estimated.</li>
+              <li><b>Total cost</b> = annual run + FY2027 build.</li>
+              <li><b>Net opportunity</b> = avoidable run − replacement run. It is counted only when the case is sized. One-time exit cost is reviewed separately.</li>
+              <li><b>Payback</b> = one-time cost ÷ annual run savings.</li>
+            </ul>
+            <div className="mt-2 text-xs font-medium uppercase tracking-wide text-slate-500">How far to trust it</div>
+            <p className="mt-1"><b>Validated</b> figures are confirmed by Finance, the product owner or the platform owner. <b>Hypothesis</b> and <b>Estimate</b> figures are analyst judgement pending validation, and low-confidence figures are for sizing only. Do not commit funds on them. Shared platforms are included at an assumed Workplace Solutions share.</p>
           </div>
         </div>
+        <details className="mt-3 border-t border-slate-200 pt-3">
+          <summary className="cursor-pointer font-medium text-white">Workbook headline figures, key terms and governance</summary>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            <div>
+              <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Headline measures in the workbook (dollar figures are in the workbook itself)</div>
+              <table className="mt-1 w-full text-xs">
+                <tbody>
+                  {([
+                    ['Opportunity as share of FY2027 build', '20.5%', 'Funding the shift'],
+                    ['Largest external vendor', 'Genesys (36.6% of external vendor run)', 'Vendor Economics'],
+                    ['Applications categorised Invest / Retire', '3 / 1', 'Workplace Efficiency Index'],
+                  ] as const).map(r => (
+                    <tr key={r[0]} className="border-b border-slate-100">
+                      <td className="py-1 pr-2">{r[0]}</td><td className="py-1 pr-2 text-right font-medium text-white">{r[1]}</td><td className="py-1 text-slate-500">{r[2]}</td>
+                    </tr>))}
+                </tbody>
+              </table>
+              <p className="mt-1 text-xs text-slate-500">These are reference values from the workbook as supplied. The cards below show what your current data produces.</p>
+              <div className="mt-3 text-xs font-medium uppercase tracking-wide text-slate-500">Scope</div>
+              <p className="mt-1">23 components: 9 costed and 14 uncosted. Six data assets are included, and their cost is a subset of the owning component run, so do not add it to application totals. Only the nine costed components are mapped to journeys, and shared platforms are spread pro rata. The two legacy examples are illustrative sample figures.</p>
+            </div>
+            <div>
+              <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Key terms</div>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                <li><b>Avoidable run</b>: annual run that stops if the component is retired or consolidated.</li>
+                <li><b>Replacement run</b>: incremental annual run on the component that absorbs the workload.</li>
+                <li><b>Complexity cost exposure</b>: annual run × complexity premium × (score − 1) ÷ 4. It is an exposure to manage, not a saving.</li>
+                <li><b>Strategic value</b>: 1 to 5 rating of differentiation and participant or associate impact. A hypothesis until validated.</li>
+                <li><b>Strategic dependency</b>: strategic value of 4 or more and replacement difficulty High or Very High.</li>
+                <li><b>Suitability Index</b>: 0 to 100. Higher favours building or owning.</li>
+                <li><b>Efficiency Index</b>: 0 to 100 balance of value against cost, complexity and redundancy. Categories are Retire, Consolidate, Modernize, Invest and Sustain.</li>
+                <li><b>Ownership</b>: Buy is commercially sourced, Build is Vanguard-authored, and Hybrid is a packaged platform with material Vanguard development.</li>
+              </ul>
+              <div className="mt-3 text-xs font-medium uppercase tracking-wide text-slate-500">Governance</div>
+              <p className="mt-1">Validate costs (Technology finance), ownership (Platform owners), capability mapping (Architecture leadership), overlap, and retirement assumptions. Then Workplace Solutions leadership approves investment against validated tiers only. A reviewer outside the build team should check formulas, mappings and estimates before client release.</p>
+              <div className="mt-3 text-xs font-medium uppercase tracking-wide text-slate-500">Limitations</div>
+              <p className="mt-1">Estimates and seeded scores are hypotheses. Allocation of shared platforms is assumed. Vendor identities marked "(to confirm)" should be checked before relying on concentration flags.</p>
+            </div>
+          </div>
+        </details>
       </details>
 
       {!data.rows.length && !live && (
