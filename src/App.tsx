@@ -8,6 +8,7 @@ import { ImportResult } from './csv'
 import { fetchPortfolio, savePortfolio, supabase } from './supabase'
 import CloudDialog from './CloudDialog'
 import TcoPage from './TcoPage'
+import { HealthPage } from './NewTabs'
 import WorkbookPage, { Feeds } from './WorkbookPage'
 import RulesPage from './RulesPage'
 import { Workbook, computeWorkbook, exportXlsx, loadWorkbook, saveWorkbook, setCell as setCellIn } from './workbook'
@@ -24,6 +25,7 @@ const NAV = [
   { id: 'architecture', label: 'Architecture Map', icon: '⌬' },
   { id: 'buildbuy', label: 'Build vs Buy Center', icon: '⇄' },
   { id: 'actions', label: 'Leadership Actions', icon: '⚑' },
+  { id: 'health', label: 'Portfolio Health', icon: '♥' },
   { id: 'scenarios', label: 'Scenarios', icon: '⇆' },
   { id: 'rules', label: 'Formulas', icon: 'ƒ' }
 ]
@@ -162,13 +164,14 @@ export default function App() {
             {active.length > 0 && <button onClick={() => setFilters({})} className="text-xs text-sky-300 hover:underline">Clear all</button>}
             <span className="ml-auto text-xs text-slate-500">{assets.length}/{ASSETS.length} assets in view</span>
           </div>
-          {wb && page !== 'workbook' && page !== 'rules' && page !== 'scenarios' && <FilterBar derived={derived} wb={wb} setWb={setWb} />}
+          {wb && page !== 'workbook' && page !== 'rules' && page !== 'scenarios' && page !== 'health' && <FilterBar derived={derived} wb={wb} setWb={setWb} />}
           {change && page !== 'workbook' && <ChangeBanner change={change} dismiss={() => setChange(null)} />}
           {page === 'workbook' ? <WorkbookPage wb={wb} setWb={setWb} comp={comp} feeds={feeds} notify={note} />
             : page === 'tco' ? <TcoPage headline={headlineFigures(comp)} live={tcoWb && wb ? { data: tcoWb.data, sheet: wb.tco?.sheet ?? '', stale: comp?.unsupported } : undefined} goWorkbook={() => setPage('workbook')}
               onEdit={wb && tcoWb ? (row, col, text) => setWb(setCellIn(wb, wb.tco!.sheet, row, col, text)) : undefined}
               formulaAt={wb ? (row, col) => !!wb.sheets.find(x => x.name === wb.tco?.sheet)?.rows[row]?.[col]?.f : undefined}
               onDownload={wb && comp ? saveCopy : undefined} />
+            : page === 'health' ? <HealthPage comp={comp} goWorkbook={() => setPage('workbook')} />
             : page === 'scenarios' ? <ScenariosPage wb={wb} setWb={setWb} current={metrics} notify={note} cur={derived.tco?.data.currency ?? '$'} />
             : page === 'rules' ? <RulesPage changed={() => setRev(v => v + 1)} />
             : <Page assets={assets} filters={filters} setFilter={setFilter} open={setOpenId} go={setPage} empty={ASSETS.length === 0} onImport={() => setImporting(true)} />}
