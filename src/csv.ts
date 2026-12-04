@@ -50,7 +50,8 @@ const ALIASES: Record<string, string[]> = {
 export const COLUMNS = ['id', 'name', 'domain', 'family', 'kind', 'lifecycle', 'value', 'adoption', 'complexity', 'ownership', 'investment', 'risk', 'validation',
   'differentiation', 'maturity', 'control', 'integration', 'vendor', 'owner', 'recommendation', 'description', 'depends_on', 'integrates_with']
 
-export interface ImportResult { assets: Asset[]; edges: [number, number, EdgeType][]; errors: string[]; warnings: string[]; rowCount: number }
+/** rows/cols/scale let an edit on an asset be written back to the cell it was read from: rows[i] = table row (0 = header) of assets[i]; cols = column index per field; scale = multiplier applied to a score column on import. */
+export interface ImportResult { assets: Asset[]; edges: [number, number, EdgeType][]; errors: string[]; warnings: string[]; rowCount: number; rows: number[]; cols: Record<string, number>; scale: Record<string, number> }
 
 const RECS = ['Sustain', 'Invest', 'Modernize', 'Consolidate', 'Retire', 'Validate']
 const REC_SYN: Record<string, string> = {
@@ -70,7 +71,7 @@ const number = (raw: string): number | null => {
 }
 
 export function importAssets(input: string | string[][]): ImportResult {
-  const res: ImportResult = { assets: [], edges: [], errors: [], warnings: [], rowCount: 0 }
+  const res: ImportResult = { assets: [], edges: [], errors: [], warnings: [], rowCount: 0, rows: [], cols: {}, scale: {} }
   const rows = typeof input === "string" ? parseCSV(input) : input.filter(r => r.some(c => c.trim() !== ""))
   if (rows.length < 2) { res.errors.push('The file needs a header row and at least one data row.'); return res }
   const colIdx: Record<string, number> = {}
@@ -82,6 +83,7 @@ export function importAssets(input: string | string[][]): ImportResult {
   })
   for (const req of ['name']) if (colIdx[req] === undefined) res.errors.push(`Missing required column "${req}" (accepted headers include "Application or component" and "Architecture layer").`)
   if (res.errors.length) return res
+  res.cols = colIdx
   const body = rows.slice(1)
   res.rowCount = body.length
 
@@ -102,7 +104,7 @@ export function importAssets(input: string | string[][]): ImportResult {
     const vals = body.map(r => number(get(r, k))).filter((v): v is number => v !== null)
     const max = vals.length ? Math.max(...vals) : 0
     const f = target === 10 ? (max <= 5 ? 2 : max <= 10 ? 1 : 0.1) : (max <= 5 ? 20 : max <= 10 ? 10 : 1)
-    scale.set(k, f)
+    scale.set(k, f); res.scale[k] = f
     if (f !== 1 && vals.length) scaleNotes.push(`${k} (max ${max}) rescaled by ×${f}`)
   }
   const score = (r: string[], k: string, d: number, target: 10 | 100 = 10): number => {
@@ -182,7 +184,7 @@ export function importAssets(input: string | string[][]): ImportResult {
     if (rawRec) { const rc = pick(rawRec, RECS, REC_SYN); if (rc) a.recommendation = rc; else note('recommendation', rawRec) }
     if (errs.length) { res.errors.push(...errs); return }
     usedIds.add(id)
-    res.assets.push(a)
+    res.assets.push(a); res.rows.push(i + 1)
     const split = (s: string) => s.split(/[;|]/).map(t => t.trim()).filter(Boolean)
     refs.push({ from: id, type: 'dependency', tokens: split(get(r, 'dependson')), line }, { from: id, type: 'integration', tokens: split(get(r, 'integrateswith')), line })
   })

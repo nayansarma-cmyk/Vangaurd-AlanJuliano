@@ -141,7 +141,7 @@ export default function TcoPage({ live, goWorkbook, onEdit, formulaAt, onDownloa
           <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-slate-400">
             <span><span className="rounded bg-[#e8f0fe] px-1.5 py-0.5 text-[#1967d2]">blue</span> = typed value, edit freely</span>
             <span><span className="rounded bg-[#fef7e0] px-1.5 py-0.5 text-[#b06000]">amber</span> = formula in the workbook; typing a number replaces the formula</span>
-            {onDownload && <button onClick={onDownload} className="ml-auto rounded-full border border-[#1a73e8] px-3 py-1 font-medium text-[#1a73e8] hover:bg-[#e8f0fe]">Download updated Excel (.xlsx)</button>}
+            {onDownload && <button onClick={onDownload} className="ml-auto rounded-full border border-[#1a73e8] px-3 py-1 font-medium text-[#1a73e8] hover:bg-[#e8f0fe]">Save a copy (.xlsx)</button>}
           </div>)}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">

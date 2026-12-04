@@ -5,7 +5,8 @@ import { Computed, Region, Val, Workbook, addColumn, addRow, addr, colName, comp
 
 const ROW_H = 28, VIEW_H = 520, COL_W = 130
 
-export interface Feeds { portfolio: ImportResult | null; tcoRows: number; tcoCols: string[]; tcoCandidates: string[] }
+export interface Feeds {
+  saveCopy?: () => void; portfolio: ImportResult | null; tcoRows: number; tcoCols: string[]; tcoCandidates: string[] }
 
 /** Looks at every table on every sheet and picks the one that looks like a portfolio and the one that looks like a cost table. */
 export function autoFeeds(wb: Workbook): Workbook {
@@ -122,7 +123,7 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
     return () => clearInterval(t)
   }, [linked]) // eslint-disable-line react-hooks/exhaustive-deps
   const commit = () => { if (wb && sheet && draft !== rawText(cell)) setWb(setCell(wb, sheet.name, sel[0], sel[1], draft)) }
-  const download = async () => {
+  const download = async () => { if (feeds.saveCopy) return feeds.saveCopy()
     if (!wb || !comp) return
     const blob = await exportXlsx(wb, comp)
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${wb.name || 'workbook'}.xlsx`; a.click(); URL.revokeObjectURL(a.href)
@@ -163,7 +164,7 @@ export default function WorkbookPage({ wb, setWb, comp, feeds, notify }: {
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={() => file.current?.click()} disabled={busy} className="rounded-full bg-[#1a73e8] px-5 py-1.5 text-sm font-medium text-[#fff] hover:bg-[#1765cc]">{busy ? 'Opening…' : 'Open another file'}</button>
         <button onClick={linkFile} title="Pick the file once; the app reloads it every time you save it in Excel" className="rounded-full border border-[#1a73e8] px-4 py-1.5 text-sm font-medium text-[#1a73e8]">{linked ? `Linked: ${linked}` : 'Link file (auto-refresh)'}</button>
-        <button onClick={download} className="rounded-full border border-[#dadce0] px-4 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">Download .xlsx</button>
+        <button onClick={download} className="rounded-full border border-[#dadce0] px-4 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">Save a copy (.xlsx)</button>
         <button onClick={() => setWb(addRow(wb, sheet.name))} className="rounded-full px-3 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">+ Row</button>
         <button onClick={() => setWb(addColumn(wb, sheet.name))} className="rounded-full px-3 py-1.5 text-sm text-sky-300 hover:bg-sky-500/10">+ Column</button>
         <button onClick={() => { if (window.confirm('Remove this workbook from the app? Download it first if you need it.')) setWb(null) }} className="rounded-full px-3 py-1.5 text-sm text-slate-400 hover:bg-white/5">Close workbook</button>

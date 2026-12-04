@@ -9,6 +9,8 @@ export interface Sheet { name: string; rows: Cell[][] }
 /** An Excel table (ListObject) and a named range, kept so formulas such as Table[@Column] and Rate can be calculated. */
 export interface TableDef { name: string; sheet: string; top: number; left: number; bottom: number; headerRow: boolean; totalsRow: boolean; cols: string[] }
 export interface NameDef { name: string; ref: string }
+/** A drop-down cell in the workbook whose list starts with "All" (for example the filters on a Dashboard sheet). Row and col are 0-based. */
+export interface FilterDef { label: string; sheet: string; row: number; col: number; options: string[] }
 /** A table inside a sheet. Row and column numbers are 1-based, like Excel. bottom 0 = until the first blank row. */
 export interface Region { sheet: string; top: number; left: number; bottom: number }
 export interface Workbook {
@@ -16,6 +18,7 @@ export interface Workbook {
   sheets: Sheet[]
   tables?: TableDef[]
   names?: NameDef[]
+  filters?: FilterDef[]
   portfolio: Region | null        // table that feeds the Portfolio tabs
   tco: Region | null              // table that feeds the TCO tab
   tcoPeriodHeaders?: string[]     // optional override: cost columns (by header name) that make up the TCO total
@@ -251,7 +254,18 @@ export async function openFile(file: File): Promise<{ wb: Workbook; notes: strin
   await book.xlsx.load(await file.arrayBuffer())
   const sheets: Sheet[] = []
   const tables: TableDef[] = []
+  const filters: FilterDef[] = []
   book.eachSheet(ws => {
+    const dv = (ws as unknown as { dataValidations?: { model?: Record<string, { type?: string; formulae?: string[] }> } }).dataValidations?.model ?? {}
+    for (const [addrKey, v] of Object.entries(dv)) {
+      const m = addrKey.match(/^([A-Z]+)(\d+)$/), f = v?.formulae?.[0]
+      if (!m || v.type !== 'list' || !f || !/^"/.test(f)) continue
+      const options = f.replace(/^"|"$/g, '').split(',').map(x => x.trim())
+      if (options[0] !== 'All') continue
+      const row = Number(m[2]) - 1, col = colIndexOf(m[1]) - 1
+      const left = ws.getCell(row + 1, Math.max(1, col)).value
+      filters.push({ label: col > 0 && typeof left === 'string' ? left : `Filter ${filters.length + 1}`, sheet: ws.name, row, col, options })
+    }
     for (const t of ws.getTables()) {
       const m = ((Array.isArray(t) ? t[0] : t) as unknown as { model: unknown }).model as { name: string; tableRef: string; headerRow?: boolean; totalsRow?: boolean; columns: { name: string }[] }
       const mm = m.tableRef.match(/^\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/)
@@ -293,7 +307,7 @@ export async function openFile(file: File): Promise<{ wb: Workbook; notes: strin
   notes.push(formulas ? `${formulas} formula(s) were found and kept.` : 'No formulas found in this workbook.')
   if (tables.length) notes.push(`${tables.length} Excel table(s) found: ${tables.map(t => t.name).join(', ')}.`)
   notes.push('Cell formatting, charts and pivot tables are not carried over; values and formulas are.')
-  return { wb: { name: base, sheets, tables, names, portfolio: null, tco: null }, notes }
+  return { wb: { name: base, sheets, tables, names, filters, portfolio: null, tco: null }, notes }
 }
 
 /** Writes the workbook back to .xlsx with formulas intact (and the latest calculated values cached). */

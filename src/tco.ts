@@ -72,7 +72,7 @@ export function detectMapping(table: string[][]): Mapping {
 }
 
 /** origin = where the table's header sits in the sheet (0-based), so each amount can be traced back to its workbook cell. */
-export function buildTco(table: string[][], m: Mapping, origin?: { top: number; left: number }): { data: TcoData; warnings: string[] } {
+export function buildTco(table: string[][], m: Mapping, origin?: { top: number; left: number; rows?: number[] }): { data: TcoData; warnings: string[] } {
   const body = table.slice(1), head = table[0] ?? []
   const warnings: string[] = []
   const cell = (r: string[], c: number) => (c >= 0 ? (r[c] ?? '').trim() : '')
@@ -102,7 +102,7 @@ export function buildTco(table: string[][], m: Mapping, origin?: { top: number; 
         let p = head[c]?.trim() || `Column ${c + 1}`
         const n = (seen.get(p) ?? 0) + 1; seen.set(p, n); if (n > 1) p = `${p} (${n})`
         put(p, r[c] ?? '')
-        if (row.src && origin) row.src[p] = { row: origin.top + 1 + i, col: origin.left + c }
+        if (row.src && origin) row.src[p] = { row: origin.rows ? origin.rows[i + 1] : origin.top + 1 + i, col: origin.left + c }
       })
     } else put(cell(r, m.periodCol) || 'Total', cell(r, m.amountCol))
     rows.set(key, row)
@@ -123,7 +123,8 @@ export function fmt(n: number, cur = '$', full = false): string {
   if (full || a < 1000) return `${s}${cur}${Math.round(a).toLocaleString()}`
   const [d, u] = a >= 1e9 ? [1e9, 'B'] : a >= 1e6 ? [1e6, 'M'] : [1e3, 'K']
   const v = a / d
-  return `${s}${cur}${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)}${u}`.replace(/\.?0+([KMB])$/, '$1')
+  const t = v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)
+  return `${s}${cur}${t.includes('.') ? t.replace(/\.?0+$/, '') : t}${u}` // only trim zeros after a decimal point: 150K must stay 150K
 }
 
 /** Indexes of columns that hold numbers (candidates for the cost columns), excluding the item/category/type columns. */

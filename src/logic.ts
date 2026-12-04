@@ -90,6 +90,12 @@ export function loadPortfolio(raw: Asset[], edges: [number, number, EdgeType][])
   ASSETS.length = 0
   ASSETS.push(...enriched)
 }
+/** The recommendation for each raw asset, exactly as loadPortfolio would assign it, without touching the live data (used to compare scenarios and show what changed). */
+export function recsFor(raw: Asset[]): Rec[] {
+  const family = new Map<string, number>()
+  raw.forEach(x => family.set(x.family, (family.get(x.family) ?? 0) + 1))
+  return raw.map(x => (RECS.includes(x.recommendation as Rec) ? (x.recommendation as Rec) : recommend(x, (family.get(x.family) ?? 1) > 1)[0]))
+}
 export const clearPortfolio = () => loadPortfolio([], [])
 export const byId = (id: number) => ASSETS.find(x => x.id === id)!
 
